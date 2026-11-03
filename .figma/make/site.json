@@ -1,0 +1,10 @@
+{
+  "description": "Streamline project collaboration with an intuitive platform that enables teams to create, share, and manage prototypes efficiently.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

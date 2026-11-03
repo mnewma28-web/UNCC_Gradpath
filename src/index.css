@@ -1,0 +1,59 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Manrope:wght@400;500;600;700&display=swap");
+@import "tailwindcss";
+
+:root {
+  font-family: "Manrope", sans-serif;
+  color: #18221f;
+  background: #f4f6f2;
+  font-synthesis: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+button,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.font-serif {
+  font-family: "DM Serif Display", serif;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .roadmap-print,
+  .roadmap-print * {
+    visibility: visible;
+  }
+
+  .roadmap-print {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    margin: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .roadmap-print button {
+    display: none !important;
+  }
+
+  body {
+    background: white;
+  }
+}
