@@ -115,6 +115,32 @@ const programProgress: Record<string, ProgramProgress> = {
   },
 };
 
+const programApplicationDocs: Record<string, ApplicationDocument[]> = {
+  "M.S. Computer Science": [
+    { id: "statement", name: "Statement of purpose", fileName: "SOP_draft.pdf", score: 72 },
+    { id: "resume", name: "Resume / CV", fileName: "Alex_Morgan_Resume.pdf", score: 91 },
+    { id: "transcript", name: "Unofficial transcript", fileName: "UNCC_Transcript.pdf", score: 96 },
+  ],
+  "M.S. Data Science and Business Analytics": [
+    { id: "statement", name: "Statement of purpose", fileName: "SOP_draft.pdf", score: 72 },
+    { id: "resume", name: "Resume / CV", fileName: "Alex_Morgan_Resume.pdf", score: 91 },
+    { id: "transcript", name: "Unofficial transcript", fileName: "UNCC_Transcript.pdf", score: 96 },
+    { id: "portfolio", name: "Analytics project portfolio", fileName: "No file uploaded", score: 0 },
+  ],
+  "M.S. Information Technology": [
+    { id: "statement", name: "Statement of purpose", fileName: "SOP_draft.pdf", score: 72 },
+    { id: "resume", name: "Resume / CV", fileName: "Alex_Morgan_Resume.pdf", score: 91 },
+    { id: "transcript", name: "Unofficial transcript", fileName: "UNCC_Transcript.pdf", score: 96 },
+    { id: "experience", name: "Technical experience summary", fileName: "No file uploaded", score: 0 },
+  ],
+};
+
+const applicationRecommendations: Record<string, string> = {
+  "M.S. Computer Science": "Prepare a focused statement of purpose, resume, and transcript for your computer science application.",
+  "M.S. Data Science and Business Analytics": "Highlight analytics experience and add a project portfolio alongside your statement, resume, and transcript.",
+  "M.S. Information Technology": "Emphasize practical IT experience and include a technical experience summary with your application materials.",
+};
+
 function LoginPage({ onSignIn }: { onSignIn: () => void }) {
   const [showPassword, setShowPassword] = useState(false);
   const [showRecoveryHelp, setShowRecoveryHelp] = useState(false);
@@ -226,11 +252,7 @@ export default function App() {
   const [showOpportunities, setShowOpportunities] = useState(false);
   const [savedOpportunities, setSavedOpportunities] = useState<string[]>([]);
   const [applicationSubmitted, setApplicationSubmitted] = useState(false);
-  const [applicationDocs, setApplicationDocs] = useState<ApplicationDocument[]>([
-    { id: "statement", name: "Statement of purpose", fileName: "SOP_draft.pdf", score: 72 },
-    { id: "resume", name: "Resume / CV", fileName: "Alex_Morgan_Resume.pdf", score: 91 },
-    { id: "transcript", name: "Unofficial transcript", fileName: "UNCC_Transcript.pdf", score: 96 },
-  ]);
+  const [applicationDocs, setApplicationDocs] = useState<ApplicationDocument[]>(programApplicationDocs["M.S. Computer Science"]);
   const [search, setSearch] = useState("");
   const [catalogProgram, setCatalogProgram] = useState("All programs");
   const [catalogTerm, setCatalogTerm] = useState<TermKey>("fall");
@@ -391,14 +413,14 @@ export default function App() {
               <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#e1eee8] text-[#005035]"><Icon name="check" className="size-5" /></div>
               <div>
                 <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">Application submission & document quality</h2>{applicationSubmitted && <span className="rounded-full bg-[#e3eee8] px-2 py-0.5 text-[0.65rem] font-bold text-[#28604f]">SUBMITTED</span>}</div>
-                <p className="mt-1 text-sm text-[#718079]">Check your materials for quality and submit your graduate application from one place.</p>
+                <p className="mt-1 text-sm text-[#718079]">{applicationRecommendations[program]}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {applicationDocs.map((document) => <span key={document.id} className={`rounded-full px-2.5 py-1 text-[0.65rem] font-bold ${document.score >= 80 ? "bg-[#e5efe9] text-[#245e4f]" : "bg-[#f2e8dc] text-[#8a5d3a]"}`}>{document.name} · {document.score}%</span>)}
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-3 md:border-l md:border-[#e1e6e0] md:pl-6">
-              <div className="text-right"><p className="text-2xl font-semibold">{readyDocuments}<span className="text-sm text-[#83908a]"> / 3</span></p><p className="text-[0.65rem] font-bold uppercase text-[#7a8680]">Documents ready</p></div>
+              <div className="text-right"><p className="text-2xl font-semibold">{readyDocuments}<span className="text-sm text-[#83908a]"> / {applicationDocs.length}</span></p><p className="text-[0.65rem] font-bold uppercase text-[#7a8680]">Documents ready</p></div>
               <button onClick={() => setShowApplication(true)} className="rounded-xl bg-[#005035] px-4 py-2.5 text-sm font-semibold text-white">Review application</button>
             </div>
           </div>
@@ -505,7 +527,7 @@ export default function App() {
       {showApplication && <div className="fixed inset-0 z-50 grid place-items-center bg-[#092c22]/50 p-4 backdrop-blur-sm" onMouseDown={() => setShowApplication(false)}>
         <div className="max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-3xl bg-white shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
           <div className="flex items-start justify-between border-b border-[#e2e7e1] p-6">
-            <div><p className="text-xs font-bold uppercase tracking-wider text-[#397263]">Application center</p><h2 className="mt-1 text-2xl font-semibold">Review your documents</h2><p className="mt-1 text-sm text-[#748079]">Quality checks review completeness, formatting, and readability.</p></div>
+            <div><p className="text-xs font-bold uppercase tracking-wider text-[#397263]">Application center · {program}</p><h2 className="mt-1 text-2xl font-semibold">Review your documents</h2><p className="mt-1 text-sm text-[#748079]">{applicationRecommendations[program]}</p></div>
             <button onClick={() => setShowApplication(false)} className="grid size-9 place-items-center rounded-xl bg-[#eef1ed]" aria-label="Close application center"><Icon name="x" className="size-4" /></button>
           </div>
           <div className="max-h-[58vh] overflow-y-auto p-6">
@@ -530,8 +552,8 @@ export default function App() {
             </div>
           </div>
           <div className="flex flex-col gap-3 border-t border-[#e2e7e1] bg-[#f8faf7] p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div><p className="text-sm font-semibold">{readyDocuments} of 3 documents ready</p><p className="text-xs text-[#7d8983]">{readyDocuments === 3 ? "Your application is ready to submit." : "Replace documents that need review before submitting."}</p></div>
-            <button disabled={readyDocuments < 3 || applicationSubmitted} onClick={() => { setApplicationSubmitted(true); notify("Application submitted successfully"); }} className={`rounded-xl px-5 py-2.5 text-sm font-semibold ${readyDocuments === 3 && !applicationSubmitted ? "bg-[#005035] text-white" : "cursor-not-allowed bg-[#dfe4df] text-[#8a948f]"}`}>{applicationSubmitted ? "Application submitted" : "Submit application"}</button>
+            <div><p className="text-sm font-semibold">{readyDocuments} of {applicationDocs.length} documents ready</p><p className="text-xs text-[#7d8983]">{readyDocuments === applicationDocs.length ? "Your application is ready to submit." : "Replace documents that need review before submitting."}</p></div>
+            <button disabled={readyDocuments < applicationDocs.length || applicationSubmitted} onClick={() => { setApplicationSubmitted(true); notify("Application submitted successfully"); }} className={`rounded-xl px-5 py-2.5 text-sm font-semibold ${readyDocuments === applicationDocs.length && !applicationSubmitted ? "bg-[#005035] text-white" : "cursor-not-allowed bg-[#dfe4df] text-[#8a948f]"}`}>{applicationSubmitted ? "Application submitted" : "Submit application"}</button>
           </div>
         </div>
       </div>}
