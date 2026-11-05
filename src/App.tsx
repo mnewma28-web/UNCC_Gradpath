@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type DragEvent, type FormEvent, type Reac
 
 type Course = { code: string; name: string; credits: number; area: string; program: string };
 type ApplicationDocument = { id: string; name: string; fileName: string; score: number };
+type ProgramRequirement = { name: string; complete: boolean };
+type ProgramProgress = { readiness: number; completedMilestones: number; totalMilestones: number; requirements: ProgramRequirement[]; nextMilestone: string };
 type TermKey = "fall" | "spring" | "summer";
 type IconName = "book" | "calendar" | "check" | "chevron" | "download" | "grip" | "plus" | "search" | "spark" | "user" | "x";
 
@@ -63,6 +65,81 @@ const initialTerms: Record<TermKey, Course[]> = {
 };
 
 const termLabels: Record<TermKey, string> = { fall: "Fall 2026", spring: "Spring 2027", summer: "Summer 2027" };
+
+const programProgress: Record<string, ProgramProgress> = {
+  "M.S. Computer Science": {
+    readiness: 68,
+    completedMilestones: 8,
+    totalMilestones: 12,
+    requirements: [
+      { name: "3.0+ GPA", complete: true },
+      { name: "Calculus II", complete: true },
+      { name: "Data Structures", complete: true },
+      { name: "Statistics", complete: true },
+      { name: "Operating Systems", complete: true },
+      { name: "Letters of recommendation", complete: false },
+      { name: "Statement of purpose", complete: false },
+    ],
+    nextMilestone: "Graduate School info session",
+  },
+  "M.S. Data Science and Business Analytics": {
+    readiness: 58,
+    completedMilestones: 7,
+    totalMilestones: 12,
+    requirements: [
+      { name: "3.0+ GPA", complete: true },
+      { name: "Calculus II", complete: true },
+      { name: "Statistics", complete: true },
+      { name: "Programming experience", complete: true },
+      { name: "Database systems", complete: true },
+      { name: "Analytics coursework", complete: false },
+      { name: "Statement of purpose", complete: false },
+      { name: "Letters of recommendation", complete: false },
+    ],
+    nextMilestone: "Review analytics prerequisites",
+  },
+  "M.S. Information Technology": {
+    readiness: 54,
+    completedMilestones: 6,
+    totalMilestones: 11,
+    requirements: [
+      { name: "3.0+ GPA", complete: true },
+      { name: "Programming experience", complete: true },
+      { name: "Database systems", complete: true },
+      { name: "Networking", complete: true },
+      { name: "Systems coursework", complete: false },
+      { name: "Statement of purpose", complete: false },
+      { name: "Letters of recommendation", complete: false },
+    ],
+    nextMilestone: "Explore IT concentrations",
+  },
+};
+
+const programApplicationDocs: Record<string, ApplicationDocument[]> = {
+  "M.S. Computer Science": [
+    { id: "statement", name: "Statement of purpose", fileName: "SOP_draft.pdf", score: 72 },
+    { id: "resume", name: "Resume / CV", fileName: "Alex_Morgan_Resume.pdf", score: 91 },
+    { id: "transcript", name: "Unofficial transcript", fileName: "UNCC_Transcript.pdf", score: 96 },
+  ],
+  "M.S. Data Science and Business Analytics": [
+    { id: "statement", name: "Statement of purpose", fileName: "SOP_draft.pdf", score: 72 },
+    { id: "resume", name: "Resume / CV", fileName: "Alex_Morgan_Resume.pdf", score: 91 },
+    { id: "transcript", name: "Unofficial transcript", fileName: "UNCC_Transcript.pdf", score: 96 },
+    { id: "portfolio", name: "Analytics project portfolio", fileName: "No file uploaded", score: 0 },
+  ],
+  "M.S. Information Technology": [
+    { id: "statement", name: "Statement of purpose", fileName: "SOP_draft.pdf", score: 72 },
+    { id: "resume", name: "Resume / CV", fileName: "Alex_Morgan_Resume.pdf", score: 91 },
+    { id: "transcript", name: "Unofficial transcript", fileName: "UNCC_Transcript.pdf", score: 96 },
+    { id: "experience", name: "Technical experience summary", fileName: "No file uploaded", score: 0 },
+  ],
+};
+
+const applicationRecommendations: Record<string, string> = {
+  "M.S. Computer Science": "Prepare a focused statement of purpose, resume, and transcript for your computer science application.",
+  "M.S. Data Science and Business Analytics": "Highlight analytics experience and add a project portfolio alongside your statement, resume, and transcript.",
+  "M.S. Information Technology": "Emphasize practical IT experience and include a technical experience summary with your application materials.",
+};
 
 function LoginPage({ onSignIn }: { onSignIn: () => void }) {
   const [showPassword, setShowPassword] = useState(false);
@@ -175,16 +252,13 @@ export default function App() {
   const [showOpportunities, setShowOpportunities] = useState(false);
   const [savedOpportunities, setSavedOpportunities] = useState<string[]>([]);
   const [applicationSubmitted, setApplicationSubmitted] = useState(false);
-  const [applicationDocs, setApplicationDocs] = useState<ApplicationDocument[]>([
-    { id: "statement", name: "Statement of purpose", fileName: "SOP_draft.pdf", score: 72 },
-    { id: "resume", name: "Resume / CV", fileName: "Alex_Morgan_Resume.pdf", score: 91 },
-    { id: "transcript", name: "Unofficial transcript", fileName: "UNCC_Transcript.pdf", score: 96 },
-  ]);
+  const [applicationDocs, setApplicationDocs] = useState<ApplicationDocument[]>(programApplicationDocs["M.S. Computer Science"]);
   const [search, setSearch] = useState("");
   const [catalogProgram, setCatalogProgram] = useState("All programs");
   const [catalogTerm, setCatalogTerm] = useState<TermKey>("fall");
   const [dragOver, setDragOver] = useState<TermKey | null>(null);
   const [notice, setNotice] = useState("");
+  const selectedProgramProgress = programProgress[program];
 
   useEffect(() => {
     localStorage.setItem("uncc-gradpath-courses", JSON.stringify(savedCourses));
@@ -312,27 +386,24 @@ export default function App() {
         <section className="grid gap-4 md:grid-cols-3">
           <article className="rounded-2xl border border-[#dfe4dc] bg-white p-5 shadow-sm">
             <div className="flex justify-between"><p className="text-sm font-semibold text-[#607069]">Graduate readiness</p><span className="rounded-full bg-[#ece8d8] px-2.5 py-1 text-xs font-bold text-[#665c32]">On track</span></div>
-            <div className="mt-5 flex items-end justify-between"><p className="text-3xl font-semibold">68<span className="text-base text-[#83908a]">%</span></p><p className="text-xs font-semibold">8 of 12 milestones</p></div>
-            <div className="mt-3 h-2 rounded-full bg-[#e9ece7]"><div className="h-full w-[68%] rounded-full bg-[#b3a369]" /></div><p className="mt-4 text-xs text-[#7b8781]">Target application · Fall 2027</p>
+            <div className="mt-5 flex items-end justify-between"><p className="text-3xl font-semibold">{selectedProgramProgress.readiness}<span className="text-base text-[#83908a]">%</span></p><p className="text-xs font-semibold">{selectedProgramProgress.completedMilestones} of {selectedProgramProgress.totalMilestones} milestones</p></div>
+            <div className="mt-3 h-2 rounded-full bg-[#e9ece7]"><div className="h-full rounded-full bg-[#b3a369]" style={{ width: `${selectedProgramProgress.readiness}%` }} /></div><p className="mt-4 text-xs text-[#7b8781]">Target application · Fall 2027</p>
           </article>
 
           <article className="relative rounded-2xl border border-[#dfe4dc] bg-white p-5 shadow-sm">
-            <div className="flex items-start justify-between"><div><p className="text-sm font-semibold text-[#607069]">Graduate program requirements</p><p className="mt-1 text-xs text-[#87918d]">{program}</p></div><span className="text-2xl font-semibold">5<span className="text-sm text-[#83908a]"> / 7</span></span></div>
+            <div className="flex items-start justify-between"><div><p className="text-sm font-semibold text-[#607069]">Graduate program requirements</p><p className="mt-1 text-xs text-[#87918d]">{program}</p></div><span className="text-2xl font-semibold">{selectedProgramProgress.requirements.filter((item) => item.complete).length}<span className="text-sm text-[#83908a]"> / {selectedProgramProgress.requirements.length}</span></span></div>
             <div className="mt-4 grid grid-cols-2 gap-2">
-              {["3.0+ GPA", "Calculus II", "Data Structures", "Statistics", "Operating Systems"].map((item) => <span key={item} className="flex h-8 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full bg-[#e5efe9] px-3 text-[0.65rem] font-bold text-[#245e4f]"><Icon name="check" className="size-3 shrink-0" />{item}</span>)}
-              <button onClick={() => setShowRequirements((current) => !current)} aria-expanded={showRequirements} className="h-8 min-w-0 whitespace-nowrap rounded-full bg-[#f0eee7] px-3 text-[0.65rem] font-bold text-[#746d56]">2 remaining</button>
+              {selectedProgramProgress.requirements.filter((item) => item.complete).slice(0, 5).map((item) => <span key={item.name} className="flex h-8 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full bg-[#e5efe9] px-3 text-[0.65rem] font-bold text-[#245e4f]"><Icon name="check" className="size-3 shrink-0" />{item.name}</span>)}
+              <button onClick={() => setShowRequirements((current) => !current)} aria-expanded={showRequirements} className="h-8 min-w-0 whitespace-nowrap rounded-full bg-[#f0eee7] px-3 text-[0.65rem] font-bold text-[#746d56]">{selectedProgramProgress.requirements.filter((item) => !item.complete).length} remaining</button>
             </div>
             {showRequirements && <div className="absolute left-5 right-5 top-[calc(100%-0.75rem)] z-20 rounded-xl border border-[#dfe4dc] bg-white p-3 shadow-xl">
-              <p className="mb-2 text-xs font-bold text-[#52615a]">All 7 requirements</p>
-              <div className="space-y-1.5">
-                {["3.0+ GPA", "Calculus II", "Data Structures", "Statistics", "Operating Systems"].map((item) => <div key={item} className="flex items-center gap-2 text-xs text-[#52615a]"><span className="grid size-4 place-items-center rounded-full bg-[#e5efe9] text-[#245e4f]"><Icon name="check" className="size-2.5" /></span>{item}</div>)}
-                {["Letters of recommendation", "Statement of purpose"].map((item) => <div key={item} className="flex items-center gap-2 text-xs font-semibold text-[#746d56]"><span className="size-4 rounded-full border border-[#b9b39f]" />{item}</div>)}
-              </div>
+              <p className="mb-2 text-xs font-bold text-[#52615a]">All {selectedProgramProgress.requirements.length} requirements</p>
+              <div className="space-y-1.5">{selectedProgramProgress.requirements.map((item) => <div key={item.name} className={`flex items-center gap-2 text-xs ${item.complete ? "text-[#52615a]" : "font-semibold text-[#746d56]"}`}><span className={`grid size-4 place-items-center rounded-full ${item.complete ? "bg-[#e5efe9] text-[#245e4f]" : "border border-[#b9b39f]"}`}>{item.complete && <Icon name="check" className="size-2.5" />}</span>{item.name}</div>)}</div>
             </div>}
           </article>
 
           <article className="rounded-2xl border border-[#d9d6c7] bg-[#ebe6d3] p-5">
-            <div className="flex justify-between"><div><p className="text-sm font-semibold text-[#6b6b5d]">Next milestone</p><p className="mt-3 text-lg font-semibold">Graduate School info session</p><p className="mt-1 text-sm text-[#747467]">Student Union · Room 340</p></div><div className="h-fit rounded-xl bg-white px-3 py-2 text-center shadow-sm"><p className="text-[0.65rem] font-bold uppercase text-[#77651e]">Oct</p><p className="text-xl font-semibold">24</p></div></div>
+            <div className="flex justify-between"><div><p className="text-sm font-semibold text-[#6b6b5d]">Next milestone</p><p className="mt-3 text-lg font-semibold">{selectedProgramProgress.nextMilestone}</p><p className="mt-1 text-sm text-[#747467]">Recommended for {program}</p></div><div className="h-fit rounded-xl bg-white px-3 py-2 text-center shadow-sm"><p className="text-[0.65rem] font-bold uppercase text-[#77651e]">Oct</p><p className="text-xl font-semibold">24</p></div></div>
           </article>
         </section>
 
@@ -342,14 +413,14 @@ export default function App() {
               <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#e1eee8] text-[#005035]"><Icon name="check" className="size-5" /></div>
               <div>
                 <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">Application submission & document quality</h2>{applicationSubmitted && <span className="rounded-full bg-[#e3eee8] px-2 py-0.5 text-[0.65rem] font-bold text-[#28604f]">SUBMITTED</span>}</div>
-                <p className="mt-1 text-sm text-[#718079]">Check your materials for quality and submit your graduate application from one place.</p>
+                <p className="mt-1 text-sm text-[#718079]">{applicationRecommendations[program]}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {applicationDocs.map((document) => <span key={document.id} className={`rounded-full px-2.5 py-1 text-[0.65rem] font-bold ${document.score >= 80 ? "bg-[#e5efe9] text-[#245e4f]" : "bg-[#f2e8dc] text-[#8a5d3a]"}`}>{document.name} · {document.score}%</span>)}
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-3 md:border-l md:border-[#e1e6e0] md:pl-6">
-              <div className="text-right"><p className="text-2xl font-semibold">{readyDocuments}<span className="text-sm text-[#83908a]"> / 3</span></p><p className="text-[0.65rem] font-bold uppercase text-[#7a8680]">Documents ready</p></div>
+              <div className="text-right"><p className="text-2xl font-semibold">{readyDocuments}<span className="text-sm text-[#83908a]"> / {applicationDocs.length}</span></p><p className="text-[0.65rem] font-bold uppercase text-[#7a8680]">Documents ready</p></div>
               <button onClick={() => setShowApplication(true)} className="rounded-xl bg-[#005035] px-4 py-2.5 text-sm font-semibold text-white">Review application</button>
             </div>
           </div>
@@ -456,7 +527,7 @@ export default function App() {
       {showApplication && <div className="fixed inset-0 z-50 grid place-items-center bg-[#092c22]/50 p-4 backdrop-blur-sm" onMouseDown={() => setShowApplication(false)}>
         <div className="max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-3xl bg-white shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
           <div className="flex items-start justify-between border-b border-[#e2e7e1] p-6">
-            <div><p className="text-xs font-bold uppercase tracking-wider text-[#397263]">Application center</p><h2 className="mt-1 text-2xl font-semibold">Review your documents</h2><p className="mt-1 text-sm text-[#748079]">Quality checks review completeness, formatting, and readability.</p></div>
+            <div><p className="text-xs font-bold uppercase tracking-wider text-[#397263]">Application center · {program}</p><h2 className="mt-1 text-2xl font-semibold">Review your documents</h2><p className="mt-1 text-sm text-[#748079]">{applicationRecommendations[program]}</p></div>
             <button onClick={() => setShowApplication(false)} className="grid size-9 place-items-center rounded-xl bg-[#eef1ed]" aria-label="Close application center"><Icon name="x" className="size-4" /></button>
           </div>
           <div className="max-h-[58vh] overflow-y-auto p-6">
@@ -481,8 +552,8 @@ export default function App() {
             </div>
           </div>
           <div className="flex flex-col gap-3 border-t border-[#e2e7e1] bg-[#f8faf7] p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div><p className="text-sm font-semibold">{readyDocuments} of 3 documents ready</p><p className="text-xs text-[#7d8983]">{readyDocuments === 3 ? "Your application is ready to submit." : "Replace documents that need review before submitting."}</p></div>
-            <button disabled={readyDocuments < 3 || applicationSubmitted} onClick={() => { setApplicationSubmitted(true); notify("Application submitted successfully"); }} className={`rounded-xl px-5 py-2.5 text-sm font-semibold ${readyDocuments === 3 && !applicationSubmitted ? "bg-[#005035] text-white" : "cursor-not-allowed bg-[#dfe4df] text-[#8a948f]"}`}>{applicationSubmitted ? "Application submitted" : "Submit application"}</button>
+            <div><p className="text-sm font-semibold">{readyDocuments} of {applicationDocs.length} documents ready</p><p className="text-xs text-[#7d8983]">{readyDocuments === applicationDocs.length ? "Your application is ready to submit." : "Replace documents that need review before submitting."}</p></div>
+            <button disabled={readyDocuments < applicationDocs.length || applicationSubmitted} onClick={() => { setApplicationSubmitted(true); notify("Application submitted successfully"); }} className={`rounded-xl px-5 py-2.5 text-sm font-semibold ${readyDocuments === applicationDocs.length && !applicationSubmitted ? "bg-[#005035] text-white" : "cursor-not-allowed bg-[#dfe4df] text-[#8a948f]"}`}>{applicationSubmitted ? "Application submitted" : "Submit application"}</button>
           </div>
         </div>
       </div>}
