@@ -4,14 +4,18 @@ UNCC Gradpath is a graduate-planning web app built with React and Vite. The repo
 
 ## Install and run the web app
 
-Install Node.js 20.19+ and pnpm, then run:
+Install Node.js 22.12+ and pnpm, then run:
 
 ```sh
 pnpm install
 pnpm dev
 ```
 
-Open the local URL printed by Vite.
+`pnpm dev` generates the Prisma client and starts the Vite frontend and Express API together. Open the local URL printed by Vite. The API listens on port 3001, and `/api` requests from Vite are proxied to it.
+
+Copy `.env.example` to `.env` to override the local SQLite database URL. Prisma's schema is in `prisma/schema.prisma`; create models and migrations as the application data requirements are defined.
+
+To run the frontend production build, use `pnpm build`. To run the API by itself, use `pnpm start:server`.
 
 ## Program selector
 
