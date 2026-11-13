@@ -1,0 +1,45 @@
+@startuml
+title Switch target program and reset roadmap
+autonumber
+
+actor Student
+boundary "Dashboard UI" as UI
+control "PlanService" as Service
+database "ProgramRepository" as Programs
+database "PlanRepository" as Plans
+database "Database" as DB
+control "ProgressService" as Progress
+
+Student -> UI: select another target program
+UI -> Service: switchProgram(userId, programId)
+Service -> Programs: findActiveProgram(programId)
+Programs -> DB: SELECT program
+DB --> Programs: program or not found
+Programs --> Service: program
+
+alt program is unavailable
+  Service --> UI: validation error
+  UI --> Student: show error; keep current plan
+else program is available
+  Service -> Plans: switchProgramAndClearRoadmap(userId, programId)
+  activate Plans
+  Plans -> DB: BEGIN
+  Plans -> DB: load active plan for user
+  DB --> Plans: plan
+  Plans -> DB: UPDATE AcademicPlan.selectedProgramId
+  Plans -> DB: DELETE PlannedCourse WHERE planId
+  note right of DB
+    Both writes commit together.
+    StudentCourse history is retained.
+  end note
+  Plans -> DB: COMMIT
+  DB --> Plans: updated plan
+  deactivate Plans
+  Service -> Progress: calculate(planId, programId)
+  Progress -> DB: read requirements and StudentCourse
+  DB --> Progress: requirement and course records
+  Progress --> Service: refreshed progress
+  Service --> UI: plan, empty roadmap, refreshed progress
+  UI --> Student: display new target program and requirements
+end
+@enduml
