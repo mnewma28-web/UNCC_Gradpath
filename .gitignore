@@ -23,3 +23,12 @@ logs/
 # beside it.
 /.plugins/
 /.opencode-skills/
+
+# Private keys
+*.pem
+*.key
+
+# Local database files
+*.db
+*.sqlite
+*.sqlite3
