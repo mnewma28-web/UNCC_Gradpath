@@ -3,6 +3,7 @@ dist/
 build/
 .cache/
 .env*
+!.env.example
 .vite/
 vite.config.*.timestamp-*
 *.tsbuildinfo
@@ -12,6 +13,9 @@ logs/
 .claude-replay.*
 .tmp-*
 /.figma/design-context/
+/server/src/generated/
+/prisma/*.db
+/prisma/*.db-journal
 
 # Platform-managed agentplat state, not project source. In the
 # client-initiated single-repo workspace layout (make's `Path: "."` spec) the
@@ -19,3 +23,12 @@ logs/
 # beside it.
 /.plugins/
 /.opencode-skills/
+
+# Private keys
+*.pem
+*.key
+
+# Local database files
+*.db
+*.sqlite
+*.sqlite3

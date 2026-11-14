@@ -34,6 +34,9 @@ react(),
       host: process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
       port: parseInt(process.env.PORT || '8443'),
       strictPort: true,
+      proxy: {
+        '/api': 'http://localhost:3001',
+      },
       watch: {
         ignored: [
           '**/.figma/**',
