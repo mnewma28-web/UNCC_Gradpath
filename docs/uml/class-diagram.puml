@@ -1,0 +1,144 @@
+@startuml
+title GradPath proposed persistence model
+hide methods
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+
+class User <<entity>> {
+  +id: UUID
+  +universityEmail: string
+  +authSubject: string
+  +createdAt: datetime
+  --
+  unique(universityEmail)
+  unique(authSubject)
+}
+
+class AcademicPlan <<entity>> {
+  +id: UUID
+  +userId: UUID
+  +selectedProgramId: UUID
+  +updatedAt: datetime
+  --
+  unique(userId)
+}
+
+class Program <<entity>> {
+  +id: UUID
+  +name: string
+  +college: string
+  +totalCredits: decimal
+  +active: boolean
+}
+
+class ProgramRequirement <<entity>> {
+  +id: UUID
+  +programId: UUID
+  +name: string
+  +type: RequirementType
+  +minCredits: decimal?
+  +minCourses: integer?
+  +minGpa: decimal?
+  +required: boolean
+}
+
+class Course <<entity>> {
+  +id: UUID
+  +code: string
+  +title: string
+  +credits: decimal
+  --
+  unique(code)
+}
+
+class RequirementCourse <<association>> {
+  +requirementId: UUID
+  +courseId: UUID
+  --
+  unique(requirementId, courseId)
+}
+
+class StudentCourse <<entity>> {
+  +id: UUID
+  +userId: UUID
+  +courseId: UUID
+  +term: string?
+  +grade: string?
+  +status: CourseStatus
+  +source: RecordSource
+  +sourceRecordId: string?
+  +syncedAt: datetime?
+  --
+  unique(userId, source, sourceRecordId) when sourceRecordId is present
+}
+
+class AcademicTerm <<entity>> {
+  +id: UUID
+  +planId: UUID
+  +year: integer
+  +season: TermSeason
+  --
+  unique(planId, year, season)
+}
+
+class PlannedCourse <<entity>> {
+  +id: UUID
+  +planId: UUID
+  +termId: UUID
+  +courseId: UUID
+  --
+  unique(planId, courseId)
+  term must belong to plan
+}
+
+class SavedCourse <<association>> {
+  +planId: UUID
+  +courseId: UUID
+  +savedAt: datetime
+  --
+  unique(planId, courseId)
+}
+
+enum RequirementType {
+  course
+  credit_total
+  minimum_gpa
+  application
+  other
+}
+
+enum CourseStatus {
+  completed
+  in_progress
+}
+
+enum RecordSource {
+  degreeworks
+  manual
+}
+
+enum TermSeason {
+  spring
+  summer
+  fall
+}
+
+User "1" -- "1" AcademicPlan : owns >
+AcademicPlan "0..*" --> "1" Program : targets >
+Program "1" *-- "1..*" ProgramRequirement : defines >
+ProgramRequirement "1" -- "0..*" RequirementCourse
+Course "1" -- "0..*" RequirementCourse
+User "1" -- "0..*" StudentCourse : academic history >
+Course "1" -- "0..*" StudentCourse
+AcademicPlan "1" *-- "0..*" AcademicTerm : schedules >
+AcademicTerm "1" *-- "0..*" PlannedCourse
+Course "1" -- "0..*" PlannedCourse
+AcademicPlan "1" *-- "0..*" SavedCourse : saved list >
+Course "1" -- "0..*" SavedCourse
+
+note bottom
+  Program comparisons are transient in the current story.
+  Switching programs clears PlannedCourse rows transactionally
+  but preserves StudentCourse history.
+end note
+@enduml
