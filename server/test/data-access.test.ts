@@ -17,6 +17,7 @@ const projectRoot = resolve(import.meta.dirname, "../..")
 let testDirectory = ""
 
 let prisma: PrismaClient | undefined
+let testDatabaseUrl = ""
 
 function getPrisma(): PrismaClient {
   if (!prisma) throw new Error("Test database was not initialized")
@@ -32,7 +33,7 @@ before(async () => {
     .split(sep)
     .join("/")
 
-  const databaseUrl = `file:./${relativeDatabasePath}`
+  testDatabaseUrl = `file:./${relativeDatabasePath}`
 
   execFileSync(
     process.execPath,
@@ -52,14 +53,14 @@ before(async () => {
     {
       cwd: projectRoot,
 
-      env: { ...process.env, DATABASE_URL: databaseUrl },
+      env: { ...process.env, DATABASE_URL: testDatabaseUrl },
 
       stdio: "pipe",
     },
   )
 
   prisma = new PrismaClient({
-    adapter: new PrismaBetterSqlite3({ url: databaseUrl }),
+    adapter: new PrismaBetterSqlite3({ url: testDatabaseUrl }),
   })
 })
 
@@ -85,7 +86,7 @@ after(async () => {
   }
 })
 
-test("persists a selected program, its requirements, and a completed course", async () => {
+test("persists a selected program, its requirements, and a completed course after reconnecting", async () => {
   const database = getPrisma()
 
   const program = await database.program.create({
@@ -158,6 +159,26 @@ test("persists a selected program, its requirements, and a completed course", as
   assert.equal(requirements[0].category, "Core")
 
   assert.equal(requirements[0].course.credits, 3)
+
+  await database.$disconnect()
+  prisma = new PrismaClient({
+    adapter: new PrismaBetterSqlite3({ url: testDatabaseUrl }),
+  })
+
+  const reopenedStudent = await getPrisma().student.findUnique({
+    where: { id: "student-test" },
+    include: {
+      selectedProgram: true,
+      completedCourses: { include: { course: true } },
+    },
+  })
+
+  assert.ok(reopenedStudent)
+  assert.equal(reopenedStudent.selectedProgram?.name, "M.S. Test Computing")
+  assert.deepEqual(
+    reopenedStudent.completedCourses.map(({ course: completedCourse }) => completedCourse.code),
+    ["TEST 5000"],
+  )
 })
 
 test("rejects duplicate course completions with the database unique constraint", async () => {

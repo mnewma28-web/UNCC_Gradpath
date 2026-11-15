@@ -44,6 +44,27 @@ The health endpoint executes a `SELECT 1` query through Prisma. It verifies
 that the API can reach its configured database; it does not verify application
 models, migrations, or saved user data.
 
+## Keeping the schema consistent
+
+When changing the Prisma schema, create and commit a migration with the schema
+change:
+
+```sh
+pnpm exec prisma migrate dev --name describe_the_change
+```
+
+Commit both `prisma/schema.prisma` and the generated migration directory.
+`pnpm dev` applies committed migrations with `prisma migrate deploy` and then
+runs the idempotent seed script. Each developer should use a local `.env` and
+local SQLite file; do not share database files or point this workflow at a
+production database.
+
+The integration tests use a temporary SQLite database under
+`.tmp-gradpath-test-*`; they do not use the development database. Run them with
+`pnpm test`. The successful persistence test reconnects with a new Prisma
+client and verifies that the saved program and completed course are still
+available.
+
 ## Team database verification
 
 The team roster below is based on the visible assignees of the current

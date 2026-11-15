@@ -1,0 +1,47 @@
+@startuml
+title Mark a course complete and refresh progress
+autonumber
+
+actor Student
+boundary "Dashboard (React)" as UI
+control "Express API" as API
+database "Prisma / SQLite" as DB
+
+Student -> UI: mark required course complete
+UI -> API: POST /api/student/completed-courses {courseId}
+API -> DB: find Course by courseId
+DB --> API: course or missing
+
+alt course does not exist
+  API --> UI: 404 Course not found
+  UI --> Student: show course error
+else course exists
+  API -> DB: get or create default demo Student
+  DB --> API: student
+  API -> DB: check existing (studentId, courseId)
+  DB --> API: completion or none
+  alt already completed
+    API --> UI: 409 Course is already completed
+    UI --> Student: show duplicate error
+  else not yet completed
+    API -> DB: create CompletedCourse
+    note right of DB
+      Unique(studentId, courseId)
+      also protects concurrent duplicate requests.
+    end note
+    DB --> API: persisted completion
+    API --> UI: 201 completion
+    UI -> API: GET /api/student/progress
+    API -> DB: read selected program, requirements,\nand completed courses
+    DB --> API: persisted records
+    API -> API: calculate completed/remaining courses\nand credit progress
+    API --> UI: refreshed progress
+    UI --> Student: display updated progress
+  end
+end
+
+note over UI,DB
+  Current implementation uses one shared default demo student.
+  Authentication and per-user access control are not implemented.
+end note
+@enduml
