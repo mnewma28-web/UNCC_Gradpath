@@ -66,6 +66,18 @@ visual-design claims are made here.
   Integration tests create an isolated temporary database.
 - No production database was accessed or changed during this review.
 
+## Repository file and credential check
+
+The current release tree does not track `prisma/dev.db`; `.gitignore` excludes
+database files. A historical Git LFS entry for `prisma/dev.db` was found in
+commit `c69a4d0`. A read-only audit of that object found only the application's
+catalog/student tables, one student row, and no completed-course rows. Its
+schema has no credential-like columns, and a local pattern scan of its text
+fields found no credential or email matches. No credential was identified for
+rotation. The old sample database object remains reachable in repository
+history; removing it would require a coordinated history rewrite, which was
+not performed.
+
 ## Assumptions requiring team review
 
 1. Confirm whether the product needs one plan per student or multiple/historical

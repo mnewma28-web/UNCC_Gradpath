@@ -61,7 +61,9 @@ production database.
 
 The integration tests use a temporary SQLite database under
 `.tmp-gradpath-test-*`; they do not use the development database. Run them with
-`pnpm test`.
+`pnpm test`. The successful persistence test reconnects with a new Prisma
+client and verifies that the saved program and completed course are still
+available.
 
 ## Team database verification
 

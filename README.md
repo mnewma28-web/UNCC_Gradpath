@@ -74,7 +74,7 @@ pnpm lint
 pnpm typecheck
 ```
 
-The tests use Node's built-in test runner and a temporary SQLite database under an ignored `.tmp-gradpath-test-*` directory. They apply the project migrations to that database and remove it after the run; they do not use `prisma/dev.db`.
+The tests use Node's built-in test runner and a temporary SQLite database under an ignored `.tmp-gradpath-test-*` directory. They apply the project migrations to that database and remove it after the run; they do not use `prisma/dev.db`. The successful persistence test reconnects through a new Prisma client and verifies the saved records remain available.
 
 ## Submission documentation
 
