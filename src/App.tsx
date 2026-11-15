@@ -2,6 +2,12 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 type Program = { id: string; name: string; college: string; creditsRequired: number };
 type Course = { id: string; code: string; title: string; credits: number; category: string };
+type ProgramDetails = {
+  id: string;
+  name: string;
+  college: string;
+  requirements: { id: string; category: string; course: Course }[];
+};
 type Student = { selectedProgramId: string | null };
 type Progress = {
   program: { id: string; name: string; college: string };
@@ -175,6 +181,11 @@ export default function App() {
   const [courseErrors, setCourseErrors] = useState<Record<string, string>>({});
   const [showApplication, setShowApplication] = useState(false);
   const [showPrograms, setShowPrograms] = useState(false);
+  const [programSearch, setProgramSearch] = useState("");
+  const [comparisonPrograms, setComparisonPrograms] = useState<ProgramDetails[]>([]);
+  const [comparisonLoadingIds, setComparisonLoadingIds] = useState<string[]>([]);
+  const [comparisonError, setComparisonError] = useState("");
+  const [showComparison, setShowComparison] = useState(false);
   const [showOpportunities, setShowOpportunities] = useState(false);
   const [savedOpportunities, setSavedOpportunities] = useState<string[]>([]);
   const [applicationSubmitted, setApplicationSubmitted] = useState(false);
@@ -249,6 +260,29 @@ export default function App() {
       setIsLoading(false);
     }
   };
+
+  const addProgramToComparison = async (programId: string) => {
+    if (comparisonPrograms.some((program) => program.id === programId) || comparisonLoadingIds.includes(programId)) return;
+    setComparisonLoadingIds((current) => [...current, programId]);
+    setComparisonError("");
+    try {
+      const details = await apiRequest<ProgramDetails>(`/api/programs/${programId}/requirements`);
+      setComparisonPrograms((current) => current.some((program) => program.id === details.id) ? current : [...current, details]);
+    } catch (error) {
+      setComparisonError(getErrorMessage(error));
+    } finally {
+      setComparisonLoadingIds((current) => current.filter((id) => id !== programId));
+    }
+  };
+
+  const removeProgramFromComparison = (programId: string) => {
+    setComparisonPrograms((current) => current.filter((program) => program.id !== programId));
+  };
+
+  const filteredPrograms = programs.filter((program) =>
+    `${program.name} ${program.college}`.toLowerCase().includes(programSearch.trim().toLowerCase()),
+  );
+  const comparisonCategories = [...new Set(comparisonPrograms.flatMap((program) => program.requirements.map(({ category }) => category)))].sort();
 
   const toggleCourseCompletion = async (course: Course, isCompleted: boolean) => {
     setUpdatingCourses((current) => ({ ...current, [course.id]: true }));
@@ -416,20 +450,77 @@ export default function App() {
             <div><p className="text-xs font-bold uppercase tracking-wider text-[#397263]">Graduate programs</p><h2 className="mt-1 text-2xl font-semibold">Choose your target program</h2><p className="mt-1 text-sm text-[#748079]">Compare options and update the requirements tracked on your dashboard.</p></div>
             <button onClick={() => setShowPrograms(false)} className="grid size-9 place-items-center rounded-xl bg-[#eef1ed]" aria-label="Close programs"><Icon name="x" className="size-4" /></button>
           </div>
-          <div className="max-h-[62vh] space-y-3 overflow-y-auto p-6">
+          <div className="flex flex-wrap items-center gap-3 border-b border-[#e5e9e3] p-6">
+            {!showComparison && <label className="min-w-52 flex-1">
+              <span className="sr-only">Search graduate programs</span>
+              <input value={programSearch} onChange={(event) => setProgramSearch(event.target.value)} placeholder="Search programs or colleges" className="w-full rounded-xl border border-[#d7ddd6] bg-white px-4 py-2.5 text-sm outline-none focus:border-[#397263] focus:ring-2 focus:ring-[#397263]/10" />
+            </label>}
+            <button disabled={!showComparison && comparisonPrograms.length < 2} onClick={() => setShowComparison((current) => !current)} className="rounded-xl border border-[#b8c9c0] px-4 py-2.5 text-sm font-semibold text-[#005035] disabled:cursor-not-allowed disabled:opacity-50">
+              {showComparison ? "Back to programs" : `Compare selected (${comparisonPrograms.length})`}
+            </button>
+            {!showComparison && comparisonPrograms.length === 1 && <p className="w-full text-xs text-[#748079]">Add at least one more program to compare them side by side.</p>}
+          </div>
+          <div className="max-h-[55vh] space-y-3 overflow-y-auto p-6">
             {apiError && <p role="alert" className="rounded-xl bg-[#fbefec] px-4 py-3 text-sm text-[#8a493a]">{apiError}</p>}
-            {isLoading ? <p className="text-sm text-[#748079]" role="status">Loading programs…</p>
-              : programs.length === 0 ? <p className="text-sm text-[#748079]">No programs are available right now.</p>
-                : programs.map((item) => {
-              const selected = selectedProgramId === item.id;
-              return <article key={item.id} className={`rounded-2xl border p-5 transition ${selected ? "border-[#7eaa99] bg-[#f0f6f2]" : "border-[#dfe4dc]"}`}>
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                  <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#e1eee8] font-serif text-lg font-bold text-[#005035]">MS</div>
-                  <div className="min-w-0 flex-1"><p className="font-semibold">{item.name}</p><p className="mt-1 text-xs font-semibold text-[#397263]">{item.college} · {item.creditsRequired} required credits</p><p className="mt-2 text-sm leading-5 text-[#718079]">View and track courses required for this program from your dashboard.</p></div>
-                  <button disabled={isSavingProgram} onClick={() => void chooseProgram(item.id)} className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-60 ${selected ? "border border-[#b8c9c0] bg-white text-[#005035]" : "bg-[#005035] text-white"}`}>{selected ? "Keep selected" : "Select program"}</button>
-                </div>
-              </article>;
-            })}
+            {showComparison ? comparisonPrograms.length < 2
+              ? <div className="rounded-2xl border border-dashed border-[#c9d3cc] p-8 text-center text-sm text-[#748079]">Select at least two programs to compare them.</div>
+              : <div className="overflow-x-auto rounded-xl border border-[#dfe4dc]">
+                <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
+                  <thead className="bg-[#f7f9f6]">
+                    <tr>
+                      <th className="sticky left-0 min-w-40 bg-[#f7f9f6] p-4 text-xs font-bold uppercase tracking-wider text-[#52615a]">Requirements</th>
+                      {comparisonPrograms.map((program) => <th key={program.id} className="min-w-64 border-l border-[#e5e9e3] p-4 align-top">
+                        <div className="flex items-start justify-between gap-3"><span className="font-semibold text-[#18221f]">{program.name}</span><button onClick={() => removeProgramFromComparison(program.id)} aria-label={`Remove ${program.name} from comparison`} className="shrink-0 text-xs font-semibold text-[#748079] underline">Remove</button></div>
+                      </th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-t border-[#e5e9e3]">
+                      <th className="sticky left-0 bg-white p-4 font-semibold text-[#52615a]">College</th>
+                      {comparisonPrograms.map((program) => <td key={program.id} className="border-l border-[#e5e9e3] p-4 text-[#52615a]">{program.college}</td>)}
+                    </tr>
+                    <tr className="border-t border-[#e5e9e3]">
+                      <th className="sticky left-0 bg-white p-4 font-semibold text-[#52615a]">Required credits</th>
+                      {comparisonPrograms.map((program) => <td key={program.id} className="border-l border-[#e5e9e3] p-4 font-semibold text-[#005035]">{program.requirements.reduce((total, { course }) => total + course.credits, 0)}</td>)}
+                    </tr>
+                    {comparisonCategories.map((category) => <tr key={category} className="border-t border-[#e5e9e3]">
+                      <th className="sticky left-0 bg-white p-4 align-top font-semibold text-[#52615a]">{category}</th>
+                      {comparisonPrograms.map((program) => {
+                        const courses = program.requirements.filter((requirement) => requirement.category === category);
+                        return <td key={program.id} className="border-l border-[#e5e9e3] p-4 align-top text-[#52615a]">
+                          {courses.length > 0 ? <ul className="space-y-2">{courses.map(({ course }) => <li key={course.id}><span className="font-semibold">{course.code}</span><span className="block text-xs text-[#748079]">{course.title} · {course.credits} credits</span></li>)}</ul> : <span className="text-[#9aa39f]">Not required</span>}
+                        </td>;
+                      })}
+                    </tr>)}
+                    <tr className="border-t border-[#e5e9e3]">
+                      <th className="sticky left-0 bg-white p-4"></th>
+                      {comparisonPrograms.map((program) => <td key={program.id} className="border-l border-[#e5e9e3] p-4">
+                        <button disabled={isSavingProgram} onClick={() => void chooseProgram(program.id)} className="w-full rounded-xl bg-[#005035] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{selectedProgramId === program.id ? "Selected program" : "Select as preferred"}</button>
+                      </td>)}
+                    </tr>
+                  </tbody>
+                </table>
+                <p className="border-t border-[#e5e9e3] bg-[#f7f9f6] px-4 py-3 text-xs text-[#748079]">Comparison uses the available program and course requirements. Admission criteria and prerequisite details are not currently provided by the program data.</p>
+              </div>
+              : isLoading ? <p className="text-sm text-[#748079]" role="status">Loading programs…</p>
+                : programs.length === 0 ? <p className="text-sm text-[#748079]">No programs are available right now.</p>
+                  : filteredPrograms.length === 0 ? <p className="text-sm text-[#748079]">No programs match “{programSearch}”. Try another search.</p>
+                    : filteredPrograms.map((item) => {
+                  const selected = selectedProgramId === item.id;
+                  const comparing = comparisonPrograms.some((program) => program.id === item.id);
+                  const loadingComparison = comparisonLoadingIds.includes(item.id);
+                  return <article key={item.id} className={`rounded-2xl border p-5 transition ${selected ? "border-[#7eaa99] bg-[#f0f6f2]" : "border-[#dfe4dc]"}`}>
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                      <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#e1eee8] font-serif text-lg font-bold text-[#005035]">MS</div>
+                      <div className="min-w-0 flex-1"><p className="font-semibold">{item.name}</p><p className="mt-1 text-xs font-semibold text-[#397263]">{item.college} · {item.creditsRequired} required credits</p><p className="mt-2 text-sm leading-5 text-[#718079]">View and track courses required for this program from your dashboard.</p></div>
+                      <div className="flex shrink-0 flex-wrap gap-2">
+                        <button disabled={loadingComparison} onClick={() => comparing ? removeProgramFromComparison(item.id) : void addProgramToComparison(item.id)} className="rounded-xl border border-[#b8c9c0] px-4 py-2.5 text-sm font-semibold text-[#005035] disabled:opacity-60">{loadingComparison ? "Loading…" : comparing ? "Remove from compare" : "Add to compare"}</button>
+                        <button disabled={isSavingProgram} onClick={() => void chooseProgram(item.id)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-60 ${selected ? "border border-[#b8c9c0] bg-white text-[#005035]" : "bg-[#005035] text-white"}`}>{selected ? "Keep selected" : "Select program"}</button>
+                      </div>
+                    </div>
+                  </article>;
+                })}
+            {comparisonError && !showComparison && <p role="alert" className="rounded-xl bg-[#fbefec] px-4 py-3 text-sm text-[#8a493a]">{comparisonError}</p>}
           </div>
         </div>
       </div>}
