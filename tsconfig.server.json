@@ -9,5 +9,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["server/src/**/*.ts"]
+  "include": ["server/src/**/*.ts", "server/test/**/*.ts"]
 }

@@ -1,0 +1,57 @@
+@startuml
+title GradPath current Prisma persistence model
+hide methods
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+
+class Program <<entity>> {
+  +id: string
+  +name: string
+  +college: string
+  --
+  unique(name)
+}
+
+class Course <<entity>> {
+  +id: string
+  +code: string
+  +title: string
+  +credits: float
+  --
+  unique(code)
+}
+
+class ProgramRequirement <<entity>> {
+  +id: string
+  +programId: string
+  +courseId: string
+  +category: string
+  --
+  unique(programId, courseId)
+}
+
+class Student <<entity>> {
+  +id: string
+  +selectedProgramId: string?
+}
+
+class CompletedCourse <<entity>> {
+  +id: string
+  +studentId: string
+  +courseId: string
+  +completedAt: datetime
+  --
+  unique(studentId, courseId)
+}
+
+Program "1" *-- "0..*" ProgramRequirement : requirements
+Course "1" -- "0..*" ProgramRequirement : required course
+Student "0..*" --> "0..1" Program : selected program
+Student "1" *-- "0..*" CompletedCourse : completed history
+Course "1" -- "0..*" CompletedCourse : completed course
+
+note bottom
+  Program comparisons are transient UI state and are not persisted.
+  The API currently uses a default demo student; authentication is not implemented.
+end note
+@enduml
