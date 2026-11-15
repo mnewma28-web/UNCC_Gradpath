@@ -1,5 +1,11 @@
 # GradPath data model proposal
 
+> **Status:** This document preserves the earlier proposed design. The
+> implemented application now uses Express, Prisma, and SQLite. See
+> [the AI design review](./ai-design-review.md) and
+> [the as-built UML model](./uml/current-data-model.puml) for the current
+> implementation; this proposal has not been applied to the database.
+
 ## Current application and backlog
 
 The project is a React 19 + TypeScript single-page application built with Vite

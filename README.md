@@ -76,6 +76,14 @@ pnpm typecheck
 
 The tests use Node's built-in test runner and a temporary SQLite database under an ignored `.tmp-gradpath-test-*` directory. They apply the project migrations to that database and remove it after the run; they do not use `prisma/dev.db`.
 
+## Submission documentation
+
+- [Database setup and team configuration](docs/database-setup.md)
+- [AI-generated design review and assumptions for team review](docs/ai-design-review.md)
+- [As-built Prisma class diagram](docs/uml/current-data-model.puml) and [rendered SVG](docs/uml/current-data-model.svg)
+- [Completed-course persistence sequence diagram](docs/uml/completed-course-sequence.puml) and [rendered SVG](docs/uml/completed-course-sequence.svg)
+- The earlier proposed design remains in [docs/data-model-proposal.md](docs/data-model-proposal.md) and its [proposed class diagram](docs/uml/class-diagram.puml).
+
 ## Program selector
 
 `ProgramSwitcher.java` provides a desktop dropdown for Computer Science, MBA, Data Science, Engineering, and PhD. Select a program and click **Submit** to see your selection.
