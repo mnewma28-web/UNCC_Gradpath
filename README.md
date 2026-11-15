@@ -64,6 +64,18 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3001/api/student/completed-
 Invoke-RestMethod -Method Delete -Uri "http://localhost:3001/api/student/completed-courses/$courseId"
 ```
 
+## Automated tests and linting
+
+Run the API data-access tests and workspace checks with:
+
+```sh
+pnpm test
+pnpm lint
+pnpm typecheck
+```
+
+The tests use Node's built-in test runner and a temporary SQLite database under an ignored `.tmp-gradpath-test-*` directory. They apply the project migrations to that database and remove it after the run; they do not use `prisma/dev.db`.
+
 ## Program selector
 
 `ProgramSwitcher.java` provides a desktop dropdown for Computer Science, MBA, Data Science, Engineering, and PhD. Select a program and click **Submit** to see your selection.
