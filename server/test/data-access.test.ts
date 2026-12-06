@@ -292,3 +292,35 @@ test("rejects duplicate course completions with the database unique constraint",
       error.code === "P2002",
   )
 })
+
+test("persists comparison admission requirements, prerequisites, source, and credit hours", async () => {
+  const database = getPrisma()
+  const verifiedAt = new Date("2026-12-06T00:00:00.000Z")
+
+  const program = await database.program.create({
+    data: {
+      id: "program-comparison-test",
+      name: "M.S. Comparison Test",
+      college: "Test College",
+      creditHours: 30,
+      sourceUrl: "https://example.edu/program",
+      sourceVerifiedAt: verifiedAt,
+      admissionRequirements: {
+        create: [{ category: "Academic record", description: "Minimum GPA requirement", sortOrder: 0 }],
+      },
+      prerequisites: {
+        create: [{ description: "Introductory coursework", sortOrder: 0 }],
+      },
+    },
+    include: {
+      admissionRequirements: true,
+      prerequisites: true,
+    },
+  })
+
+  assert.equal(program.creditHours, 30)
+  assert.equal(program.sourceUrl, "https://example.edu/program")
+  assert.equal(program.sourceVerifiedAt?.toISOString(), verifiedAt.toISOString())
+  assert.deepEqual(program.admissionRequirements.map(({ description }) => description), ["Minimum GPA requirement"])
+  assert.deepEqual(program.prerequisites.map(({ description }) => description), ["Introductory coursework"])
+})

@@ -62,7 +62,9 @@ pnpm exec prisma migrate dev --name describe_the_change
 
 Commit both `prisma/schema.prisma` and the generated migration directory.
 `pnpm dev` applies committed migrations with `prisma migrate deploy` and then
-runs the idempotent seed script. Each developer should use a local `.env` and
+runs the idempotent seed script. The seed includes program credit totals,
+admission requirements, prerequisites, and official information-source links
+for the comparison view. Each developer should use a local `.env` and
 local SQLite file; do not share database files or point this workflow at a
 production database.
 

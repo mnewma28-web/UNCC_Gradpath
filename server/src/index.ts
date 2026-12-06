@@ -15,11 +15,6 @@ import { prisma } from "./lib/prisma.js";
 const app = express();
 const port = Number(process.env.API_PORT ?? 3001);
 const secureCookies = process.env.NODE_ENV === "production";
-const allowedPrograms = [
-  "M.S. Computer Science",
-  "M.S. Data Science and Business Analytics",
-  "M.S. Information Technology",
-];
 const termKeys = ["fall", "spring", "summer"] as const;
 const sessionDurations = { temporary: 7 * 24 * 60 * 60, persistent: 30 * 24 * 60 * 60 };
 
@@ -149,19 +144,30 @@ app.put("/api/plan", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) throw new ApiError(401, "Sign in to save your plan.");
   if (!isUserPlan(request.body)) throw new ApiError(400, "The submitted plan is invalid.");
+  if (!(await prisma.program.findUnique({ where: { name: request.body.program }, select: { id: true } }))) {
+    throw new ApiError(400, "The selected program is no longer available.");
+  }
 
-  const plan: UserPlan = {
-    program: request.body.program,
-    terms: {
-      fall: [...request.body.terms.fall],
-      spring: [...request.body.terms.spring],
-      summer: [...request.body.terms.summer],
-    },
-    savedCourses: [...request.body.savedCourses],
-  };
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { planData: JSON.stringify(plan) },
+  const student = await getStudentForUser(user);
+  const plan = await prisma.$transaction(async (transaction) => {
+    const currentStudent = await transaction.student.findUniqueOrThrow({
+      where: { id: student.id },
+      include: { selectedProgram: true },
+    });
+    const savedPlan: UserPlan = {
+      program: currentStudent.selectedProgram?.name ?? request.body.program,
+      terms: {
+        fall: [...request.body.terms.fall],
+        spring: [...request.body.terms.spring],
+        summer: [...request.body.terms.summer],
+      },
+      savedCourses: [...request.body.savedCourses],
+    };
+    await transaction.user.update({
+      where: { id: user.id },
+      data: { planData: JSON.stringify(savedPlan) },
+    });
+    return savedPlan;
   });
   response.status(200).json({ plan });
 });
@@ -169,13 +175,9 @@ app.put("/api/plan", async (request, response) => {
 app.get("/api/programs", async (_request, response) => {
   const programs = await prisma.program.findMany({
     orderBy: { name: "asc" },
-    include: { requirements: { include: { course: { select: { credits: true } } } } },
   });
 
-  response.json(programs.map(({ requirements, ...program }) => ({
-    ...program,
-    creditsRequired: requirements.reduce((total, requirement) => total + requirement.course.credits, 0),
-  })));
+  response.json(programs);
 });
 
 app.get("/api/programs/:programId/requirements", async (request, response) => {
@@ -186,6 +188,8 @@ app.get("/api/programs/:programId/requirements", async (request, response) => {
         include: { course: true },
         orderBy: [{ category: "asc" }, { course: { code: "asc" } }],
       },
+      admissionRequirements: { orderBy: [{ sortOrder: "asc" }, { category: "asc" }] },
+      prerequisites: { orderBy: [{ sortOrder: "asc" }, { description: "asc" }] },
     },
   });
 
@@ -235,12 +239,24 @@ app.put("/api/student/program", async (request, response) => {
   if (!program) throw new ApiError(404, "Program not found");
 
   const student = await getStudentForUser(user);
-  const updatedStudent = await prisma.student.update({
-    where: { id: student.id },
-    data: { selectedProgramId: program.id },
-    include: { selectedProgram: true },
+  const selection = await prisma.$transaction(async (transaction) => {
+    const currentUser = await transaction.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { planData: true },
+    });
+    const plan = { ...parsePlan(currentUser.planData), program: program.name };
+    const updatedStudent = await transaction.student.update({
+      where: { id: student.id },
+      data: { selectedProgramId: program.id },
+      include: { selectedProgram: true },
+    });
+    await transaction.user.update({
+      where: { id: user.id },
+      data: { planData: JSON.stringify(plan) },
+    });
+    return { student: updatedStudent, plan };
   });
-  response.json(updatedStudent);
+  response.json({ ...selection.student, plan: selection.plan });
 });
 
 app.post("/api/student/in-progress-courses", async (request, response) => {
@@ -370,7 +386,7 @@ app.get("/api/student/progress", async (request, response) => {
     .filter(({ id }) => inProgressIds.has(id) && !completedIds.has(id))
     .map((course) => ({ ...course, term: inProgressByCourseId.get(course.id) ?? null }));
   const remainingCourses = courses.filter(({ id }) => !completedIds.has(id) && !inProgressIds.has(id));
-  const creditsRequired = courses.reduce((total, course) => total + course.credits, 0);
+  const creditsRequired = program.creditHours ?? courses.reduce((total, course) => total + course.credits, 0);
   const creditsCompleted = completedCourses.reduce((total, course) => total + course.credits, 0);
   const percentComplete = creditsRequired === 0
     ? 0
@@ -472,7 +488,7 @@ function readStringField(body: unknown, field: string): string | null {
 }
 
 function isUserPlan(value: unknown): value is UserPlan {
-  if (!isRecord(value) || typeof value.program !== "string" || !allowedPrograms.includes(value.program)) return false;
+  if (!isRecord(value) || typeof value.program !== "string" || value.program.trim().length === 0 || value.program.length > 200) return false;
   if (!Array.isArray(value.savedCourses) || !isRecord(value.terms)) return false;
   const terms = value.terms;
   if (!termKeys.every((term) => Array.isArray(terms[term]) && terms[term].every(isCourseCode))) return false;
