@@ -24,6 +24,7 @@ type UserPlan = {
   terms: Record<TermKey, string[]>;
   savedCourses: string[];
 };
+const academicTerms = new Set(["Fall 2026", "Spring 2027", "Summer 2027"]);
 
 class ApiError extends Error {
   constructor(
@@ -206,6 +207,28 @@ app.get("/api/student", async (request, response) => {
   }));
 });
 
+app.get("/api/student/academic-history", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) throw new ApiError(401, "Not signed in.");
+  const student = await getStudentForUser(user);
+  const [completedCourses, inProgressCourses] = await Promise.all([
+    prisma.completedCourse.findMany({
+      where: { studentId: student.id },
+      include: { course: true },
+      orderBy: { completedAt: "desc" },
+    }),
+    prisma.inProgressCourse.findMany({
+      where: { studentId: student.id },
+      include: { course: true },
+      orderBy: { course: { code: "asc" } },
+    }),
+  ]);
+  response.json({
+    completedCourses: completedCourses.map(({ course }) => course),
+    inProgressCourses: inProgressCourses.map(({ course, term }) => ({ ...course, term })),
+  });
+});
+
 app.put("/api/student/program", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) throw new ApiError(401, "Not signed in.");
@@ -236,6 +259,47 @@ app.put("/api/student/program", async (request, response) => {
   response.json({ ...selection.student, plan: selection.plan });
 });
 
+app.post("/api/student/in-progress-courses", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) throw new ApiError(401, "Not signed in.");
+  const courseId = readStringField(request.body, "courseId");
+  const term = readStringField(request.body, "term");
+  if (!courseId) throw new ApiError(400, "courseId is required");
+  if (term && !academicTerms.has(term)) throw new ApiError(400, "Invalid course term");
+
+  const course = await prisma.course.findUnique({ where: { id: courseId } });
+  if (!course) throw new ApiError(404, "Course not found");
+
+  const student = await getStudentForUser(user);
+  const inProgressCourse = await prisma.$transaction(async (transaction) => {
+    const completed = await transaction.completedCourse.findUnique({
+      where: { studentId_courseId: { studentId: student.id, courseId: course.id } },
+    });
+    if (completed) throw new ApiError(409, "A completed course cannot be marked in progress");
+
+    return transaction.inProgressCourse.upsert({
+      where: { studentId_courseId: { studentId: student.id, courseId: course.id } },
+      update: { term },
+      create: { studentId: student.id, courseId: course.id, term },
+      include: { course: true },
+    });
+  });
+  response.status(200).json(inProgressCourse);
+});
+
+app.delete("/api/student/in-progress-courses/:courseId", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) throw new ApiError(401, "Not signed in.");
+  const course = await prisma.course.findUnique({ where: { id: request.params.courseId } });
+  if (!course) throw new ApiError(404, "Course not found");
+  const student = await getStudentForUser(user);
+  const result = await prisma.inProgressCourse.deleteMany({
+    where: { studentId: student.id, courseId: course.id },
+  });
+  if (result.count === 0) throw new ApiError(404, "In-progress course not found");
+  response.json({ removed: true, courseId: course.id });
+});
+
 app.post("/api/student/completed-courses", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) throw new ApiError(401, "Not signed in.");
@@ -252,9 +316,14 @@ app.post("/api/student/completed-courses", async (request, response) => {
   if (existingCompletion) throw new ApiError(409, "Course is already completed");
 
   try {
-    const completedCourse = await prisma.completedCourse.create({
-      data: { studentId: student.id, courseId: course.id },
-      include: { course: true },
+    const completedCourse = await prisma.$transaction(async (transaction) => {
+      await transaction.inProgressCourse.deleteMany({
+        where: { studentId: student.id, courseId: course.id },
+      });
+      return transaction.completedCourse.create({
+        data: { studentId: student.id, courseId: course.id },
+        include: { course: true },
+      });
     });
     response.status(201).json(completedCourse);
   } catch (error) {
@@ -275,6 +344,9 @@ app.delete("/api/student/completed-courses/:courseId", async (request, response)
   });
   if (result.count === 0) throw new ApiError(404, "Completed course not found");
 
+  await prisma.inProgressCourse.deleteMany({
+    where: { studentId: student.id, courseId: course.id },
+  });
   response.json({ removed: true, courseId: course.id });
 });
 
@@ -284,7 +356,7 @@ app.get("/api/student/progress", async (request, response) => {
   const student = await getStudentForUser(user);
   if (!student.selectedProgramId) throw new ApiError(400, "No program selected");
 
-  const [program, completedRecords] = await Promise.all([
+  const [program, completedRecords, inProgressRecords] = await Promise.all([
     prisma.program.findUnique({
       where: { id: student.selectedProgramId },
       include: {
@@ -298,13 +370,22 @@ app.get("/api/student/progress", async (request, response) => {
       where: { studentId: student.id },
       select: { courseId: true },
     }),
+    prisma.inProgressCourse.findMany({
+      where: { studentId: student.id },
+      select: { courseId: true, term: true },
+    }),
   ]);
   if (!program) throw new ApiError(404, "Program not found");
 
   const completedIds = new Set(completedRecords.map(({ courseId }) => courseId));
+  const inProgressByCourseId = new Map(inProgressRecords.map(({ courseId, term }) => [courseId, term]));
+  const inProgressIds = new Set(inProgressByCourseId.keys());
   const courses = program.requirements.map(({ category, course }) => ({ ...course, category }));
   const completedCourses = courses.filter(({ id }) => completedIds.has(id));
-  const remainingCourses = courses.filter(({ id }) => !completedIds.has(id));
+  const inProgressCourses = courses
+    .filter(({ id }) => inProgressIds.has(id) && !completedIds.has(id))
+    .map((course) => ({ ...course, term: inProgressByCourseId.get(course.id) ?? null }));
+  const remainingCourses = courses.filter(({ id }) => !completedIds.has(id) && !inProgressIds.has(id));
   const creditsRequired = program.creditHours ?? courses.reduce((total, course) => total + course.credits, 0);
   const creditsCompleted = completedCourses.reduce((total, course) => total + course.credits, 0);
   const percentComplete = creditsRequired === 0
@@ -317,6 +398,7 @@ app.get("/api/student/progress", async (request, response) => {
     creditsRequired,
     percentComplete,
     completedCourses,
+    inProgressCourses,
     remainingCourses,
   });
 });

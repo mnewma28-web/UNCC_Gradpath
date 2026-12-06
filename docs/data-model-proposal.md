@@ -4,7 +4,9 @@
 > implemented application now uses Express, Prisma, and SQLite. See
 > [the AI design review](./ai-design-review.md) and
 > [the as-built UML model](./uml/current-data-model.puml) for the current
-> implementation; this proposal has not been applied to the database.
+> implementation; this proposal has not been applied to the database. The
+> proposed model and switching behavior below are historical design options,
+> not the as-built schema or behavior.
 
 ## Current application and backlog
 
@@ -12,9 +14,10 @@ The project is a React 19 + TypeScript single-page application built with Vite
 and Tailwind CSS, with an Express API, Prisma, and SQLite. `src/App.tsx` contains
 the dashboard, login screen, course/program catalogs, and feature state in one
 component. Course and program data are hardcoded there. GradPath accounts,
-hashed passwords, sessions, the selected program, planned terms, and saved
-courses are persisted by the API in SQLite; the browser uses an HTTP-only
-session cookie and does not persist account or plan data in Web Storage.
+hashed passwords, sessions, the selected program, completed and in-progress
+courses, planned terms, and saved courses are persisted by the API in SQLite;
+the browser uses an HTTP-only session cookie and does not persist account or
+plan data in Web Storage.
 Comparison state, opportunities, and application documents remain demo state
 in memory. DegreeWorks integration is not implemented.
 
@@ -77,11 +80,9 @@ associations and multiplicities.
 - Deduplicate external course records by `(userId, source, sourceRecordId)`
   when the source provides a stable identifier.
 - Require every term referenced by a planned course to belong to the same plan.
-- Program switching must atomically change the plan's target program and clear
-  its planned courses. It must not delete the user's academic history; progress
-  is recalculated against the new program's requirements.
-- Use a transaction for program switching so a failure cannot leave the plan
-  pointing at a new program with an old schedule (or vice versa).
+- The original proposal suggested clearing planned courses during a switch.
+  The implemented behavior instead retains planned terms and course history
+  while recalculating progress against the newly selected program.
 - Deduplicate DegreeWorks imports with a stable source record identifier when
   the integration provides one. The actual source identifier and sync model
   are not yet known.
@@ -95,9 +96,9 @@ program-switch story and its atomic persistence behavior.
   `StudentCourse` support requirements, completed-course matching, and progress
   calculation. The percentage should be derived from matched required credits
   or completed requirements, not stored as a mutable percentage.
-- **#2 Switch graduate program:** update `AcademicPlan.selectedProgramId`,
-  clear `PlannedCourse` entries transactionally, retain `StudentCourse`, and
-  recalculate the displayed requirements/progress.
+- **#2 Switch graduate program:** the implementation updates the student's
+  selected program, retains course history and the saved term plan, and
+  recalculates the displayed requirements/progress.
 - **#3 Program comparison:** load at least two `Program` records and their
   requirements for side-by-side display; persist only the preferred program in
   `AcademicPlan` unless the product requires saved comparison sets.

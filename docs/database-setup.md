@@ -29,8 +29,9 @@ database server is required for local development.
    pnpm dev
    ```
 
-   This generates the Prisma client and starts both services. Vite prints the
-   frontend URL; the API listens on port 3001.
+   This generates the Prisma client, applies migrations, seeds the sample
+   program catalog, and starts both services. Vite prints the frontend URL; the
+   API listens on port 3001.
 
 5. Check the API and SQLite connection by visiting
    [http://localhost:3001/api/health](http://localhost:3001/api/health). A
@@ -43,6 +44,12 @@ database server is required for local development.
 The health endpoint executes a `SELECT 1` query through Prisma. It verifies
 that the API can reach its configured database; it does not verify application
 models, migrations, or saved user data.
+
+6. Create an account with an `@charlotte.edu` email and a Gradpath password,
+   then choose a target program. Do not use a NinerNET password; this is not
+   university single sign-on. Mark courses complete or in progress in the
+   requirements list, and plan terms in the roadmap. Course history and the
+   account's saved term plan are retained when switching programs.
 
 ## Keeping the schema consistent
 
@@ -63,9 +70,9 @@ production database.
 
 The integration tests use a temporary SQLite database under
 `.tmp-gradpath-test-*`; they do not use the development database. Run them with
-`pnpm test`. The successful persistence test reconnects with a new Prisma
-client and verifies that the saved program and completed course are still
-available.
+`pnpm test`. The persistence test reconnects with a new Prisma client and
+verifies that switching the selected program preserves completed courses,
+in-progress courses, and the authenticated user's saved term plan.
 
 ## Team database verification
 
