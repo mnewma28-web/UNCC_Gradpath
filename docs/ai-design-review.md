@@ -1,6 +1,6 @@
 # AI-generated design review
 
-**Review date:** 2026-11-15
+**Review date:** 2026-12-06
 
 **Scope:** Current repository source, Prisma schema and migration, seed data,
 README/database setup, and GitHub issues #1–#4. This is a design review, not a
@@ -18,31 +18,38 @@ The persisted entities are:
 - `Course`: unique course code, title, and credit value.
 - `ProgramRequirement`: joins one program to one course and assigns a
   category; `(programId, courseId)` is unique.
-- `Student`: a demo student with an optional selected program.
+- `User` and `Session`: Gradpath account, password hash, and hashed session
+  tokens.
+- `Student`: a user-linked student record with an optional selected program.
 - `CompletedCourse`: a student's completed course and completion time;
   `(studentId, courseId)` is unique.
+- `InProgressCourse`: a student's current course;
+  `(studentId, courseId)` is unique.
 
-The API persists program selection and completed courses and derives progress
-from the selected program's requirements. Program comparison is UI state.
-Application documents, saved opportunities, and any term schedule are not
-persisted.
+The API persists program selection and course history per user. The course
+roadmap and saved courses are stored as validated JSON in `User.planData`.
+Switching programs updates the selected program and the plan's program label;
+the term assignments, saved courses, and course history remain intact.
+Progress is recalculated from the newly selected program's requirements.
+Program comparison is UI state. Application documents and saved opportunities
+are not persisted.
 
 ## Story and design observations
 
 - **Issue #1 — academic progress:** implemented and closed. Progress is
   calculated from completed required-course credits.
-- **Issue #2 — program switching:** partially implemented and open. The
-  selected program is saved and progress is refreshed, but the schema has no
-  schedule to clear and the application materials shown in the UI are demo
-  state.
+- **Issue #2 — program switching:** the selector saves the selected program,
+  refreshes progress, and preserves completed courses, in-progress courses,
+  and the saved term plan. Application materials shown in the UI remain demo
+  state and are not changed by program selection.
 - **Issue #3 — program comparison:** partially implemented and open. Course
   requirements and credits are compared, and the preferred program can be
   saved. Admission requirements and prerequisites are absent from the catalog;
   comparisons are not saved.
-- **Issue #4 — login and DegreeWorks:** not implemented and open. The login
-  form sets a browser `sessionStorage` flag. The API has no authenticated user
-  identity and reads/writes through one shared default demo student. There is
-  no SSO or DegreeWorks integration.
+- **Issue #4 — login and DegreeWorks:** local Gradpath email/password
+  registration and server-side sessions are implemented. Accounts are limited
+  to `@charlotte.edu`, but email ownership is not verified and this is not
+  university SSO. DegreeWorks integration remains unimplemented.
 
 The issue-linked Figma reference is a Figma Make file. Figma MCP did not return
 a screenshot or inspectable design context for that file in this review, so no
@@ -50,17 +57,17 @@ visual-design claims are made here.
 
 ## Constraints and limitations to explain in a demonstration
 
-- The API's shared default student is suitable only for the current demo; it
-  does not isolate multiple users and is not production-ready.
-- Do not collect or persist NinerNET passwords. Before implementing sign-in,
-  the team must select and obtain approval for an institutional identity
-  provider and define how its stable user identifier is mapped to a student.
+- Gradpath-managed passwords are hashed and are not NinerNET credentials.
+  Before production use, decide whether institutional SSO and email ownership
+  verification are required and review account recovery and lifecycle.
 - The seed catalog is sample content. Verify course names, credits, categories,
   prerequisites, and requirements against current official program sources
   before using it for advising.
 - Progress currently treats each listed course as a required course and sums
-  its credits. The model does not express alternatives, electives, minimum
-  grades/GPA, transfer credit, repeated courses, or in-progress courses.
+  completed credits. In-progress courses are shown separately and do not yet
+  count toward completed-credit progress. The model does not express
+  alternatives, electives, minimum grades/GPA, transfer credit, or repeated
+  credits.
 - The SQLite URL in `.env.example` is a local development database path. Each
   developer should use a local `.env` and keep database files out of Git.
   Integration tests create an isolated temporary database.
@@ -81,16 +88,16 @@ not performed.
 ## Assumptions requiring team review
 
 1. Confirm whether the product needs one plan per student or multiple/historical
-   plans before introducing a `User`/`AcademicPlan` model.
+   plans before replacing the current single `User.planData` plan.
 2. Confirm the required SSO provider, allowed email domains, account lifecycle,
    consent, and DegreeWorks API/export access before designing user identity or
    imported academic-history records.
-3. Decide what program switching should clear. Issue #2 mentions schedules
-   and application materials, while the current schema has neither as
-   persisted data.
+3. Program switching preserves completed/in-progress course records and the
+   saved term plan. Confirm whether application materials should also be
+   program-specific or preserved; they remain demo state for now.
 4. Define progress treatment for optional and alternative requirements,
-   transfer and repeated credits, grades, GPA thresholds, and courses in
-   progress.
+   transfer and repeated credits, grades, GPA thresholds, and whether
+   in-progress credits should contribute to progress.
 5. Confirm whether comparison selections, opportunities, and application
    documents should persist, and define ownership, access control, storage,
    retention, and deletion requirements before adding those entities.
@@ -100,13 +107,12 @@ not performed.
 ## UML deliverables
 
 The current model and completed-course flow are documented in the as-built
-diagrams linked from the repository README. The existing
-[`class-diagram.puml`](./uml/class-diagram.puml) and
-[`program-switch-sequence.puml`](./uml/program-switch-sequence.puml) remain
-proposals; they describe a richer plan/schedule design than the current
-database. They have been preserved rather than silently treated as
-implementation.
+diagrams linked from the repository README. The program-switch sequence
+documents the current behavior: the selected program changes while course
+history and the user's saved term plan remain intact. The separate
+[`class-diagram.puml`](./uml/class-diagram.puml) remains an earlier proposal
+and should not be read as the current Prisma schema.
 
-This review recommends no ORM, migration, database configuration, or
-production-data changes. Any future model expansion requires team approval and
-review of the assumptions above.
+No production database was accessed or changed while documenting these
+updates. Review the assumptions above before connecting institutional identity
+or using the sample catalog for advising.

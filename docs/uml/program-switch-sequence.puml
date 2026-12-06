@@ -1,45 +1,35 @@
 @startuml
-title Switch target program and reset roadmap
+title Switch target program while keeping courses and plan
 autonumber
 
-actor Student
-boundary "Dashboard UI" as UI
-control "PlanService" as Service
-database "ProgramRepository" as Programs
-database "PlanRepository" as Plans
-database "Database" as DB
-control "ProgressService" as Progress
+actor User
+boundary "Dashboard (React)" as UI
+control "Express API" as API
+database "Prisma / SQLite" as DB
 
-Student -> UI: select another target program
-UI -> Service: switchProgram(userId, programId)
-Service -> Programs: findActiveProgram(programId)
-Programs -> DB: SELECT program
-DB --> Programs: program or not found
-Programs --> Service: program
+User -> UI: choose another target program
+UI -> API: PUT /api/student/program {programId}\n(session cookie)
+API -> DB: find Program by id
+DB --> API: program or missing
 
-alt program is unavailable
-  Service --> UI: validation error
-  UI --> Student: show error; keep current plan
-else program is available
-  Service -> Plans: switchProgramAndClearRoadmap(userId, programId)
-  activate Plans
-  Plans -> DB: BEGIN
-  Plans -> DB: load active plan for user
-  DB --> Plans: plan
-  Plans -> DB: UPDATE AcademicPlan.selectedProgramId
-  Plans -> DB: DELETE PlannedCourse WHERE planId
-  note right of DB
-    Both writes commit together.
-    StudentCourse history is retained.
-  end note
-  Plans -> DB: COMMIT
-  DB --> Plans: updated plan
-  deactivate Plans
-  Service -> Progress: calculate(planId, programId)
-  Progress -> DB: read requirements and StudentCourse
-  DB --> Progress: requirement and course records
-  Progress --> Service: refreshed progress
-  Service --> UI: plan, empty roadmap, refreshed progress
-  UI --> Student: display new target program and requirements
+alt program does not exist
+  API --> UI: 404 Program not found
+  UI --> User: show error; keep current selection
+else program exists
+  API -> DB: resolve authenticated user's Student
+  DB --> API: user-linked student
+  API -> DB: update Student.selectedProgramId
+  DB --> API: updated student
+  API --> UI: selected program saved
+  UI -> API: GET /api/student/progress
+  API -> DB: read new requirements and course history
+  DB --> API: requirements, completed and in-progress courses
+  API -> API: recalculate progress for new program
+  API --> UI: updated program progress
+  UI -> API: PUT /api/plan\n(new program label, same terms and saved courses)
+  API -> DB: update authenticated user's planData
+  DB --> API: saved planData
+  API --> UI: plan saved
+  UI --> User: show new requirements and preserved plan/history
 end
 @enduml

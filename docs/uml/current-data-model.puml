@@ -4,6 +4,21 @@ hide methods
 skinparam classAttributeIconSize 0
 skinparam packageStyle rectangle
 
+class User <<entity>> {
+  +id: string
+  +email: string
+  +passwordHash: string
+  +planData: string (validated JSON)
+  +studentId: string?
+}
+
+class Session <<entity>> {
+  +id: string
+  +tokenHash: string
+  +userId: string
+  +expiresAt: datetime
+}
+
 class Program <<entity>> {
   +id: string
   +name: string
@@ -44,14 +59,28 @@ class CompletedCourse <<entity>> {
   unique(studentId, courseId)
 }
 
+class InProgressCourse <<entity>> {
+  +id: string
+  +studentId: string
+  +courseId: string
+  +term: string?
+  --
+  unique(studentId, courseId)
+}
+
+User "1" -- "0..*" Session : sessions
+User "0..1" -- "0..1" Student : linked student
 Program "1" *-- "0..*" ProgramRequirement : requirements
 Course "1" -- "0..*" ProgramRequirement : required course
 Student "0..*" --> "0..1" Program : selected program
 Student "1" *-- "0..*" CompletedCourse : completed history
 Course "1" -- "0..*" CompletedCourse : completed course
+Student "1" *-- "0..*" InProgressCourse : current courses
+Course "1" -- "0..*" InProgressCourse : in-progress course
 
 note bottom
-  Program comparisons are transient UI state and are not persisted.
-  The API currently uses a default demo student; authentication is not implemented.
+  The term plan and saved courses are stored in User.planData,
+  not in a separate PlannedCourse table.
+  Program switching preserves planData and course history.
 end note
 @enduml

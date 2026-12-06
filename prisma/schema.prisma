@@ -8,15 +8,15 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
+  id           String    @id @default(cuid())
+  email        String    @unique
   passwordHash String
-  planData     String   @default("{\"program\":\"M.S. Computer Science\",\"terms\":{\"fall\":[],\"spring\":[],\"summer\":[]},\"savedCourses\":[]}")
-  studentId    String?  @unique
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  planData     String    @default("{\"program\":\"M.S. Computer Science\",\"terms\":{\"fall\":[],\"spring\":[],\"summer\":[]},\"savedCourses\":[]}")
+  studentId    String?   @unique
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
   sessions     Session[]
-  student      Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  student      Student?  @relation(fields: [studentId], references: [id], onDelete: SetNull)
 }
 
 model Session {
@@ -40,12 +40,13 @@ model Program {
 }
 
 model Course {
-  id              String               @id @default(cuid())
-  code            String               @unique
-  title           String
-  credits         Float
-  requirements    ProgramRequirement[]
-  completedBy     CompletedCourse[]
+  id           String               @id @default(cuid())
+  code         String               @unique
+  title        String
+  credits      Float
+  requirements ProgramRequirement[]
+  completedBy  CompletedCourse[]
+  inProgressBy InProgressCourse[]
 }
 
 model ProgramRequirement {
@@ -60,11 +61,12 @@ model ProgramRequirement {
 }
 
 model Student {
-  id                 String            @id @default(cuid())
-  selectedProgramId  String?
-  selectedProgram    Program?           @relation(fields: [selectedProgramId], references: [id], onDelete: SetNull)
-  user               User?
-  completedCourses   CompletedCourse[]
+  id                String             @id @default(cuid())
+  selectedProgramId String?
+  selectedProgram   Program?           @relation(fields: [selectedProgramId], references: [id], onDelete: SetNull)
+  user              User?
+  completedCourses  CompletedCourse[]
+  inProgressCourses InProgressCourse[]
 }
 
 model CompletedCourse {
@@ -74,6 +76,17 @@ model CompletedCourse {
   completedAt DateTime @default(now())
   student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
   course      Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@unique([studentId, courseId])
+}
+
+model InProgressCourse {
+  id        String  @id @default(cuid())
+  studentId String
+  courseId  String
+  term      String?
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course    Course  @relation(fields: [courseId], references: [id], onDelete: Restrict)
 
   @@unique([studentId, courseId])
 }
