@@ -69,6 +69,8 @@ beforeEach(async () => {
 
   await database.completedCourse.deleteMany()
 
+  await database.user.deleteMany()
+
   await database.programRequirement.deleteMany()
 
   await database.student.deleteMany()
@@ -86,13 +88,21 @@ after(async () => {
   }
 })
 
-test("persists a selected program, its requirements, and a completed course after reconnecting", async () => {
+test("preserves completed courses, in-progress courses, and the saved plan when switching programs", async () => {
   const database = getPrisma()
 
   const program = await database.program.create({
     data: {
       id: "program-test",
-      name: "M.S. Test Computing",
+      name: "M.S. Computer Science",
+      college: "Test College",
+    },
+  })
+
+  const nextProgram = await database.program.create({
+    data: {
+      id: "program-next-test",
+      name: "M.S. Data Science and Business Analytics",
       college: "Test College",
     },
   })
@@ -127,6 +137,21 @@ test("persists a selected program, its requirements, and a completed course afte
     },
   })
 
+  const planData = JSON.stringify({
+    program: program.name,
+    terms: { fall: [], spring: ["TEST 5003"], summer: [] },
+    savedCourses: ["TEST 5003"],
+  })
+  await database.user.create({
+    data: {
+      id: "user-test",
+      email: "student@charlotte.edu",
+      passwordHash: "test-password-hash",
+      studentId: "student-test",
+      planData,
+    },
+  })
+
   const persistedStudent = await database.student.findUnique({
     where: { id: "student-test" },
 
@@ -138,7 +163,7 @@ test("persists a selected program, its requirements, and a completed course afte
 
   assert.ok(persistedStudent)
 
-  assert.equal(persistedStudent.selectedProgram?.name, "M.S. Test Computing")
+  assert.equal(persistedStudent.selectedProgram?.name, "M.S. Computer Science")
 
   assert.deepEqual(
     persistedStudent.completedCourses.map(
@@ -160,6 +185,39 @@ test("persists a selected program, its requirements, and a completed course afte
 
   assert.equal(requirements[0].course.credits, 3)
 
+  const inProgressCourse = await database.course.create({
+    data: {
+      id: "course-in-progress-test",
+      code: "TEST 5002",
+      title: "Current Semester",
+      credits: 3,
+    },
+  })
+
+  await database.student.update({
+    where: { id: "student-test" },
+    data: {
+      inProgressCourses: {
+        create: { id: "in-progress-test", courseId: inProgressCourse.id, term: "Spring 2027" },
+      },
+    },
+  })
+
+  await database.user.update({
+    where: { id: "user-test" },
+    data: {
+      planData: JSON.stringify({
+        ...JSON.parse(planData),
+        program: nextProgram.name,
+      }),
+    },
+  })
+
+  await database.student.update({
+    where: { id: "student-test" },
+    data: { selectedProgramId: nextProgram.id },
+  })
+
   await database.$disconnect()
   prisma = new PrismaClient({
     adapter: new PrismaBetterSqlite3({ url: testDatabaseUrl }),
@@ -170,15 +228,30 @@ test("persists a selected program, its requirements, and a completed course afte
     include: {
       selectedProgram: true,
       completedCourses: { include: { course: true } },
+      inProgressCourses: { include: { course: true } },
     },
   })
 
   assert.ok(reopenedStudent)
-  assert.equal(reopenedStudent.selectedProgram?.name, "M.S. Test Computing")
+  assert.equal(reopenedStudent.selectedProgram?.name, "M.S. Data Science and Business Analytics")
   assert.deepEqual(
     reopenedStudent.completedCourses.map(({ course: completedCourse }) => completedCourse.code),
     ["TEST 5000"],
   )
+  assert.deepEqual(
+    reopenedStudent.inProgressCourses.map(({ course: currentCourse, term }) => [currentCourse.code, term]),
+    [["TEST 5002", "Spring 2027"]],
+  )
+  const reopenedUser = await getPrisma().user.findUnique({ where: { id: "user-test" } })
+  assert.ok(reopenedUser)
+  const reopenedPlan = JSON.parse(reopenedUser.planData) as {
+    program: string;
+    terms: { fall: string[]; spring: string[]; summer: string[] };
+    savedCourses: string[];
+  }
+  assert.equal(reopenedPlan.program, nextProgram.name)
+  assert.deepEqual(reopenedPlan.terms.spring, ["TEST 5003"])
+  assert.deepEqual(reopenedPlan.savedCourses, ["TEST 5003"])
 })
 
 test("rejects duplicate course completions with the database unique constraint", async () => {

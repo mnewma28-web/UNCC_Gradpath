@@ -16,7 +16,13 @@ type Progress = {
   creditsRequired: number;
   percentComplete: number;
   completedCourses: Course[];
+  inProgressCourses: (Course & { term: string | null })[];
   remainingCourses: Course[];
+};
+type AcademicHistoryCourse = Omit<Course, "category">;
+type AcademicHistory = {
+  completedCourses: AcademicHistoryCourse[];
+  inProgressCourses: (AcademicHistoryCourse & { term: string | null })[];
 };
 type ApplicationDocument = { id: string; name: string; fileName: string; score: number };
 type AuthMode = "login" | "signup";
@@ -251,6 +257,7 @@ export default function App() {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [selectedProgramId, setSelectedProgramId] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
+  const [academicHistory, setAcademicHistory] = useState<AcademicHistory>({ completedCourses: [], inProgressCourses: [] });
   const [isLoading, setIsLoading] = useState(true);
   const [apiError, setApiError] = useState("");
   const [isSavingProgram, setIsSavingProgram] = useState(false);
@@ -280,8 +287,10 @@ export default function App() {
         apiRequest<Program[]>("/api/programs"),
         apiRequest<Student & { selectedProgram: Program | null }>("/api/student"),
       ]);
+      const history = await apiRequest<AcademicHistory>("/api/student/academic-history");
       setPrograms(programOptions);
       setSelectedProgramId(student.selectedProgramId ?? "");
+      setAcademicHistory(history);
       if (student.selectedProgramId) {
         setProgress(await apiRequest<Progress>("/api/student/progress"));
       } else {
@@ -295,7 +304,7 @@ export default function App() {
   };
 
   const groupedRequirements = progress
-    ? [...progress.completedCourses, ...progress.remainingCourses].reduce<Record<string, Course[]>>((groups, course) => {
+    ? [...progress.completedCourses, ...progress.inProgressCourses, ...progress.remainingCourses].reduce<Record<string, Course[]>>((groups, course) => {
       (groups[course.category] ??= []).push(course);
       return groups;
     }, {})
@@ -379,6 +388,7 @@ export default function App() {
     setPlan(null);
     setSelectedProgramId("");
     setProgress(null);
+    setAcademicHistory({ completedCourses: [], inProgressCourses: [] });
     setPrograms([]);
     setApiError("");
     setComparisonPrograms([]);
@@ -428,6 +438,46 @@ export default function App() {
     }
   };
 
+  const toggleCourseInProgress = async (course: Course, isInProgress: boolean) => {
+    setUpdatingCourses((current) => ({ ...current, [course.id]: true }));
+    setCourseErrors((current) => {
+      const next = { ...current };
+      delete next[course.id];
+      return next;
+    });
+    try {
+      await apiRequest(isInProgress ? `/api/student/in-progress-courses/${course.id}` : "/api/student/in-progress-courses", {
+        method: isInProgress ? "DELETE" : "POST",
+        ...(isInProgress ? {} : { body: JSON.stringify({ courseId: course.id }) }),
+      });
+    } catch (error) {
+      setCourseErrors((current) => ({ ...current, [course.id]: getErrorMessage(error) }));
+      setUpdatingCourses((current) => {
+        const next = { ...current };
+        delete next[course.id];
+        return next;
+      });
+      return;
+    }
+
+    try {
+      const [updatedProgress, updatedHistory] = await Promise.all([
+        apiRequest<Progress>("/api/student/progress"),
+        apiRequest<AcademicHistory>("/api/student/academic-history"),
+      ]);
+      setProgress(updatedProgress);
+      setAcademicHistory(updatedHistory);
+    } catch (error) {
+      setApiError(`Course status was saved, but your dashboard could not be refreshed: ${getErrorMessage(error)}`);
+    } finally {
+      setUpdatingCourses((current) => {
+        const next = { ...current };
+        delete next[course.id];
+        return next;
+      });
+    }
+  };
+
   const addProgramToComparison = async (programId: string) => {
     if (comparisonPrograms.some((program) => program.id === programId) || comparisonLoadingIds.includes(programId)) return;
     setComparisonLoadingIds((current) => [...current, programId]);
@@ -474,9 +524,14 @@ export default function App() {
     }
 
     try {
-      setProgress(await apiRequest<Progress>("/api/student/progress"));
+      const [updatedProgress, updatedHistory] = await Promise.all([
+        apiRequest<Progress>("/api/student/progress"),
+        apiRequest<AcademicHistory>("/api/student/academic-history"),
+      ]);
+      setProgress(updatedProgress);
+      setAcademicHistory(updatedHistory);
     } catch (error) {
-      setApiError(`Course completion was saved, but progress could not be refreshed: ${getErrorMessage(error)}`);
+      setApiError(`Course completion was saved, but your dashboard could not be refreshed: ${getErrorMessage(error)}`);
     } finally {
       setUpdatingCourses((current) => {
         const next = { ...current };
@@ -568,7 +623,7 @@ export default function App() {
           <article className="rounded-2xl border border-[#dfe4dc] bg-white p-5 shadow-sm">
             <p className="text-sm font-semibold text-[#607069]">Graduate program requirements</p>
             <p className="mt-3 text-lg font-semibold">{progress.program.name}</p>
-            <p className="mt-1 text-sm text-[#7b8781]">{progress.completedCourses.length} of {progress.completedCourses.length + progress.remainingCourses.length} courses completed</p>
+            <p className="mt-1 text-sm text-[#7b8781]">{progress.completedCourses.length} completed · {progress.inProgressCourses.length} in progress</p>
           </article>
           <article className="rounded-2xl border border-[#d9d6c7] bg-[#ebe6d3] p-5">
             <p className="text-sm font-semibold text-[#6b6b5d]">Program overview</p>
@@ -608,19 +663,46 @@ export default function App() {
                   <div className="divide-y divide-[#edf0ec]">
                     {courses.map((course) => {
                       const completed = progress.completedCourses.some((item) => item.id === course.id);
-                      return <label key={course.id} className="flex cursor-pointer items-start gap-3 px-5 py-4 md:px-6">
-                        <input type="checkbox" checked={completed} disabled={updatingCourses[course.id]} onChange={() => void toggleCourseCompletion(course, completed)} className="mt-1 size-4 accent-[#005035] disabled:opacity-60" aria-label={`${completed ? "Mark incomplete" : "Mark complete"}: ${course.code}`} />
-                        <span className="min-w-0 flex-1">
-                          <span className={`block text-sm font-semibold ${completed ? "text-[#738079]" : "text-[#18221f]"}`}>{course.code} · {course.title}</span>
-                          <span className="mt-1 block text-xs text-[#7d8983]">{course.credits} {course.credits === 1 ? "credit" : "credits"} · {completed ? "Completed" : "Remaining"}</span>
-                          {courseErrors[course.id] && <span role="alert" className="mt-1 block text-xs font-semibold text-[#a13c2a]">{courseErrors[course.id]}</span>}
-                        </span>
-                      </label>;
+                      const inProgress = progress.inProgressCourses.some((item) => item.id === course.id);
+                      return <div key={course.id} className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-center md:px-6">
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                          <div className="flex shrink-0 gap-3 pt-1">
+                            <label className="flex items-center gap-1.5 text-xs text-[#52615a]" title="Mark completed">
+                              <input type="checkbox" checked={completed} disabled={updatingCourses[course.id]} onChange={() => void toggleCourseCompletion(course, completed)} className="size-4 accent-[#005035] disabled:opacity-60" aria-label={`${completed ? "Mark incomplete" : "Mark complete"}: ${course.code}`} />
+                              Done
+                            </label>
+                            <label className="flex items-center gap-1.5 text-xs text-[#52615a]" title="Mark in progress">
+                              <input type="checkbox" checked={inProgress} disabled={completed || updatingCourses[course.id]} onChange={() => void toggleCourseInProgress(course, inProgress)} className="size-4 accent-[#005035] disabled:opacity-60" aria-label={`${inProgress ? "Stop marking in progress" : "Mark in progress"}: ${course.code}`} />
+                              In progress
+                            </label>
+                          </div>
+                          <span className="min-w-0 flex-1">
+                            <span className={`block text-sm font-semibold ${completed ? "text-[#738079]" : "text-[#18221f]"}`}>{course.code} · {course.title}</span>
+                            <span className="mt-1 block text-xs text-[#7d8983]">{course.credits} {course.credits === 1 ? "credit" : "credits"} · {completed ? "Completed" : inProgress ? "In progress" : "Remaining"}</span>
+                            {courseErrors[course.id] && <span role="alert" className="mt-1 block text-xs font-semibold text-[#a13c2a]">{courseErrors[course.id]}</span>}
+                          </span>
+                        </div>
+                      </div>;
                     })}
                   </div>
                 </section>
               )) : null}
         </section>}
+
+        <section className="mt-6 rounded-2xl border border-[#dfe4dc] bg-white p-5 shadow-sm md:p-6">
+          <div><h2 className="font-semibold">Your academic history</h2><p className="mt-1 text-xs text-[#7b8781]">Completed and in-progress courses are kept when you change your target program.</p></div>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {([
+              ["Completed", academicHistory.completedCourses],
+              ["In progress", academicHistory.inProgressCourses],
+            ] as const).map(([label, courses]) => <div key={label}>
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#52615a]">{label} ({courses.length})</h3>
+              {courses.length
+                ? <ul className="flex flex-wrap gap-2">{courses.map((course) => <li key={course.id} className="rounded-lg bg-[#eef2ee] px-3 py-2 text-xs font-semibold text-[#52615a]">{course.code} · {course.title}{"term" in course && course.term ? ` · ${course.term}` : ""}</li>)}</ul>
+                : <p className="text-xs text-[#8a948f]">No courses recorded.</p>}
+            </div>)}
+          </div>
+        </section>
       </main>
 
       {showPrograms && <div className="fixed inset-0 z-50 grid place-items-center bg-[#092c22]/50 p-4 backdrop-blur-sm" onMouseDown={() => setShowPrograms(false)}>

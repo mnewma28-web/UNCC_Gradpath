@@ -7,22 +7,22 @@ boundary "Dashboard (React)" as UI
 control "Express API" as API
 database "Prisma / SQLite" as DB
 
-Student -> UI: mark required course complete
-UI -> API: POST /api/student/completed-courses {courseId}
+User -> UI: mark required course complete
+UI -> API: POST /api/student/completed-courses {courseId}\n(session cookie)
 API -> DB: find Course by courseId
 DB --> API: course or missing
 
 alt course does not exist
   API --> UI: 404 Course not found
-  UI --> Student: show course error
+  UI --> User: show course error
 else course exists
-  API -> DB: get or create default demo Student
-  DB --> API: student
+  API -> DB: resolve authenticated user's Student
+  DB --> API: user-linked student
   API -> DB: check existing (studentId, courseId)
   DB --> API: completion or none
   alt already completed
     API --> UI: 409 Course is already completed
-    UI --> Student: show duplicate error
+    UI --> User: show duplicate error
   else not yet completed
     API -> DB: create CompletedCourse
     note right of DB
@@ -36,12 +36,12 @@ else course exists
     DB --> API: persisted records
     API -> API: calculate completed/remaining courses\nand credit progress
     API --> UI: refreshed progress
-    UI --> Student: display updated progress
+    UI --> User: display updated progress
   end
 end
 
-note over UI,DB
-  Current implementation uses one shared default demo student.
-  Authentication and per-user access control are not implemented.
+note over API,DB
+  Student routes require a valid session.
+  Course history is stored on the authenticated user's student record.
 end note
 @enduml
