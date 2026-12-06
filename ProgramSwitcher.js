@@ -11,7 +11,7 @@ public class GradDropdown {
         JComboBox<String> dropdown = new JComboBox<>(programs);
         JButton button = new JButton("Submit");
 
-        button.addActionListener(e -> 
+        button.addActionListener(e ->
             JOptionPane.showMessageDialog(frame, "Selected: " + dropdown.getSelectedItem())
         );
 

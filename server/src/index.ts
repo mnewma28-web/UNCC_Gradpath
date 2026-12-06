@@ -1,5 +1,6 @@
 import "dotenv/config";
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
+import { Prisma } from "./generated/prisma/client.js";
 import {
   clearSessionCookie,
   createSessionToken,
@@ -29,6 +30,15 @@ type UserPlan = {
   savedCourses: string[];
 };
 
+class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 app.use(express.json({ limit: "64kb" }));
 app.use("/api", (_request, response, next) => {
   response.setHeader("Cache-Control", "no-store");
@@ -45,21 +55,15 @@ app.post("/api/auth/signup", async (request, response) => {
   const normalizedEmail = normalizeEmail(email);
 
   if (!normalizedEmail || !isAllowedEmail(normalizedEmail)) {
-    response.status(400).json({ error: "Use a valid @charlotte.edu email address." });
-    return;
+    throw new ApiError(400, "Use a valid @charlotte.edu email address.");
   }
   if (typeof password !== "string" || password.length < 12 || password.length > 128) {
-    response.status(400).json({ error: "Password must be between 12 and 128 characters." });
-    return;
+    throw new ApiError(400, "Password must be between 12 and 128 characters.");
   }
-  if (typeof rememberMe !== "undefined" && typeof rememberMe !== "boolean") {
-    response.status(400).json({ error: "Invalid sign-in preference." });
-    return;
-  }
+  validateRememberMe(rememberMe);
 
   if (await prisma.user.findUnique({ where: { email: normalizedEmail }, select: { id: true } })) {
-    response.status(409).json({ error: "An account with this email already exists. Sign in instead." });
-    return;
+    throw new ApiError(409, "An account with this email already exists. Sign in instead.");
   }
 
   const passwordHash = await hashPassword(password);
@@ -69,8 +73,15 @@ app.post("/api/auth/signup", async (request, response) => {
 
   try {
     const user = await prisma.$transaction(async (transaction) => {
+      const defaultProgram = await transaction.program.findUnique({
+        where: { name: "M.S. Computer Science" },
+        select: { id: true },
+      });
+      const student = await transaction.student.create({
+        data: { selectedProgramId: defaultProgram?.id ?? null },
+      });
       const createdUser = await transaction.user.create({
-        data: { email: normalizedEmail, passwordHash },
+        data: { email: normalizedEmail, passwordHash, studentId: student.id },
       });
       await transaction.session.create({
         data: { userId: createdUser.id, tokenHash: hashSessionToken(token), expiresAt },
@@ -81,9 +92,8 @@ app.post("/api/auth/signup", async (request, response) => {
     response.setHeader("Set-Cookie", sessionCookie(token, duration, secureCookies));
     response.status(201).json({ user: { email: user.email }, plan: parsePlan(user.planData) });
   } catch (error) {
-    if (isUniqueConstraintError(error)) {
-      response.status(409).json({ error: "An account with this email already exists. Sign in instead." });
-      return;
+    if (isDuplicateRecord(error)) {
+      throw new ApiError(409, "An account with this email already exists. Sign in instead.");
     }
     throw error;
   }
@@ -94,18 +104,13 @@ app.post("/api/auth/login", async (request, response) => {
   const normalizedEmail = normalizeEmail(email);
 
   if (!normalizedEmail || !isAllowedEmail(normalizedEmail) || typeof password !== "string" || password.length > 128) {
-    response.status(401).json({ error: "Email or password is incorrect." });
-    return;
+    throw new ApiError(401, "Email or password is incorrect.");
   }
-  if (typeof rememberMe !== "undefined" && typeof rememberMe !== "boolean") {
-    response.status(400).json({ error: "Invalid sign-in preference." });
-    return;
-  }
+  validateRememberMe(rememberMe);
 
   const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
-    response.status(401).json({ error: "Email or password is incorrect." });
-    return;
+    throw new ApiError(401, "Email or password is incorrect.");
   }
 
   const token = createSessionToken();
@@ -124,10 +129,7 @@ app.post("/api/auth/login", async (request, response) => {
 
 app.get("/api/auth/me", async (request, response) => {
   const user = await getSessionUser(request);
-  if (!user) {
-    response.status(401).json({ error: "Not signed in." });
-    return;
-  }
+  if (!user) throw new ApiError(401, "Not signed in.");
 
   response.status(200).json({ user: { email: user.email }, plan: parsePlan(user.planData) });
 });
@@ -144,21 +146,185 @@ app.post("/api/auth/logout", async (request, response) => {
 
 app.put("/api/plan", async (request, response) => {
   const user = await getSessionUser(request);
-  if (!user) {
-    response.status(401).json({ error: "Sign in to save your plan." });
-    return;
-  }
+  if (!user) throw new ApiError(401, "Sign in to save your plan.");
+  if (!isUserPlan(request.body)) throw new ApiError(400, "The submitted plan is invalid.");
 
-  if (!isUserPlan(request.body)) {
-    response.status(400).json({ error: "The submitted plan is invalid." });
-    return;
-  }
-
+  const plan: UserPlan = {
+    program: request.body.program,
+    terms: {
+      fall: [...request.body.terms.fall],
+      spring: [...request.body.terms.spring],
+      summer: [...request.body.terms.summer],
+    },
+    savedCourses: [...request.body.savedCourses],
+  };
   await prisma.user.update({
     where: { id: user.id },
-    data: { planData: JSON.stringify(request.body) },
+    data: { planData: JSON.stringify(plan) },
   });
-  response.status(200).json({ plan: request.body });
+  response.status(200).json({ plan });
+});
+
+app.get("/api/programs", async (_request, response) => {
+  const programs = await prisma.program.findMany({
+    orderBy: { name: "asc" },
+    include: { requirements: { include: { course: { select: { credits: true } } } } },
+  });
+
+  response.json(programs.map(({ requirements, ...program }) => ({
+    ...program,
+    creditsRequired: requirements.reduce((total, requirement) => total + requirement.course.credits, 0),
+  })));
+});
+
+app.get("/api/programs/:programId/requirements", async (request, response) => {
+  const program = await prisma.program.findUnique({
+    where: { id: request.params.programId },
+    include: {
+      requirements: {
+        include: { course: true },
+        orderBy: [{ category: "asc" }, { course: { code: "asc" } }],
+      },
+    },
+  });
+
+  if (!program) throw new ApiError(404, "Program not found");
+  response.json(program);
+});
+
+app.get("/api/student", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) throw new ApiError(401, "Not signed in.");
+  const student = await getStudentForUser(user);
+  response.json(await prisma.student.findUniqueOrThrow({
+    where: { id: student.id },
+    include: { selectedProgram: true },
+  }));
+});
+
+app.put("/api/student/program", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) throw new ApiError(401, "Not signed in.");
+  const programId = readStringField(request.body, "programId");
+  if (!programId) throw new ApiError(400, "programId is required");
+
+  const program = await prisma.program.findUnique({ where: { id: programId } });
+  if (!program) throw new ApiError(404, "Program not found");
+
+  const student = await getStudentForUser(user);
+  const updatedStudent = await prisma.student.update({
+    where: { id: student.id },
+    data: { selectedProgramId: program.id },
+    include: { selectedProgram: true },
+  });
+  response.json(updatedStudent);
+});
+
+app.post("/api/student/completed-courses", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) throw new ApiError(401, "Not signed in.");
+  const courseId = readStringField(request.body, "courseId");
+  if (!courseId) throw new ApiError(400, "courseId is required");
+
+  const course = await prisma.course.findUnique({ where: { id: courseId } });
+  if (!course) throw new ApiError(404, "Course not found");
+
+  const student = await getStudentForUser(user);
+  const existingCompletion = await prisma.completedCourse.findUnique({
+    where: { studentId_courseId: { studentId: student.id, courseId: course.id } },
+  });
+  if (existingCompletion) throw new ApiError(409, "Course is already completed");
+
+  try {
+    const completedCourse = await prisma.completedCourse.create({
+      data: { studentId: student.id, courseId: course.id },
+      include: { course: true },
+    });
+    response.status(201).json(completedCourse);
+  } catch (error) {
+    if (isDuplicateRecord(error)) throw new ApiError(409, "Course is already completed");
+    throw error;
+  }
+});
+
+app.delete("/api/student/completed-courses/:courseId", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) throw new ApiError(401, "Not signed in.");
+  const course = await prisma.course.findUnique({ where: { id: request.params.courseId } });
+  if (!course) throw new ApiError(404, "Course not found");
+
+  const student = await getStudentForUser(user);
+  const result = await prisma.completedCourse.deleteMany({
+    where: { studentId: student.id, courseId: course.id },
+  });
+  if (result.count === 0) throw new ApiError(404, "Completed course not found");
+
+  response.json({ removed: true, courseId: course.id });
+});
+
+app.get("/api/student/progress", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) throw new ApiError(401, "Not signed in.");
+  const student = await getStudentForUser(user);
+  if (!student.selectedProgramId) throw new ApiError(400, "No program selected");
+
+  const [program, completedRecords] = await Promise.all([
+    prisma.program.findUnique({
+      where: { id: student.selectedProgramId },
+      include: {
+        requirements: {
+          include: { course: true },
+          orderBy: [{ category: "asc" }, { course: { code: "asc" } }],
+        },
+      },
+    }),
+    prisma.completedCourse.findMany({
+      where: { studentId: student.id },
+      select: { courseId: true },
+    }),
+  ]);
+  if (!program) throw new ApiError(404, "Program not found");
+
+  const completedIds = new Set(completedRecords.map(({ courseId }) => courseId));
+  const courses = program.requirements.map(({ category, course }) => ({ ...course, category }));
+  const completedCourses = courses.filter(({ id }) => completedIds.has(id));
+  const remainingCourses = courses.filter(({ id }) => !completedIds.has(id));
+  const creditsRequired = courses.reduce((total, course) => total + course.credits, 0);
+  const creditsCompleted = completedCourses.reduce((total, course) => total + course.credits, 0);
+  const percentComplete = creditsRequired === 0
+    ? 0
+    : Math.round((creditsCompleted / creditsRequired) * 100);
+
+  response.json({
+    program: { id: program.id, name: program.name, college: program.college },
+    creditsCompleted,
+    creditsRequired,
+    percentComplete,
+    completedCourses,
+    remainingCourses,
+  });
+});
+
+app.use((_request, response) => {
+  response.status(404).json({ error: "Not found" });
+});
+
+app.use((error: unknown, _request: Request, response: Response, next: NextFunction) => {
+  if (response.headersSent) {
+    next(error);
+    return;
+  }
+  if (error instanceof ApiError) {
+    response.status(error.status).json({ error: error.message });
+    return;
+  }
+  if (typeof error === "object" && error !== null && "status" in error && error.status === 400) {
+    response.status(400).json({ error: "Invalid request body" });
+    return;
+  }
+
+  console.error("API request failed", error);
+  response.status(500).json({ error: "Internal server error" });
 });
 
 app.listen(port, () => {
@@ -175,7 +341,13 @@ function isAllowedEmail(email: string): boolean {
   return /^[^\s@]+@charlotte\.edu$/.test(email);
 }
 
-async function getSessionUser(request: express.Request) {
+function validateRememberMe(value: unknown): asserts value is boolean | undefined {
+  if (typeof value !== "undefined" && typeof value !== "boolean") {
+    throw new ApiError(400, "Invalid sign-in preference.");
+  }
+}
+
+async function getSessionUser(request: Request) {
   const token = readSessionToken(request.headers.cookie);
   if (!token) return null;
 
@@ -191,8 +363,30 @@ async function getSessionUser(request: express.Request) {
   return session.user;
 }
 
+async function getStudentForUser(user: { id: string; studentId: string | null }) {
+  if (user.studentId) {
+    const student = await prisma.student.findUnique({ where: { id: user.studentId } });
+    if (student) return student;
+  }
+
+  return prisma.$transaction(async (transaction) => {
+    const student = await transaction.student.create({});
+    await transaction.user.update({
+      where: { id: user.id },
+      data: { studentId: student.id },
+    });
+    return student;
+  });
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readStringField(body: unknown, field: string): string | null {
+  if (!isRecord(body)) return null;
+  const value = body[field];
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
 function isUserPlan(value: unknown): value is UserPlan {
@@ -221,6 +415,6 @@ function parsePlan(planData: string): UserPlan {
   return plan;
 }
 
-function isUniqueConstraintError(error: unknown): boolean {
-  return isRecord(error) && error.code === "P2002";
+function isDuplicateRecord(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }

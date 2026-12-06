@@ -1,4 +1,4 @@
-import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite'
+import { defineConfig, type HotPayload, type HtmlTagDescriptor, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
@@ -241,9 +241,8 @@ function figmaErrorOverlayReplay(): Plugin {
     configureServer(server) {
       let lastError: object | null = null
 
-      const origSend = server.ws.send.bind(server.ws) as (...args: any[]) => void
-      server.ws.send = ((...args: any[]) => {
-        const payload = args[0]
+      const origSend: (payload: HotPayload) => void = server.ws.send.bind(server.ws)
+      server.ws.send = ((payload: HotPayload) => {
         if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
           const type = (payload as { type?: string }).type
           if (type === 'error') {
@@ -252,7 +251,7 @@ function figmaErrorOverlayReplay(): Plugin {
             lastError = null
           }
         }
-        return origSend(...args)
+        return origSend(payload)
       }) as typeof server.ws.send
 
       server.ws.on('connection', (socket) => {

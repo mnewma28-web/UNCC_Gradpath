@@ -12,9 +12,11 @@ model User {
   email        String   @unique
   passwordHash String
   planData     String   @default("{\"program\":\"M.S. Computer Science\",\"terms\":{\"fall\":[],\"spring\":[],\"summer\":[]},\"savedCourses\":[]}")
+  studentId    String?  @unique
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   sessions     Session[]
+  student      Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
 }
 
 model Session {
@@ -27,4 +29,51 @@ model Session {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+model Program {
+  id           String               @id @default(cuid())
+  name         String               @unique
+  college      String
+  requirements ProgramRequirement[]
+  students     Student[]
+}
+
+model Course {
+  id              String               @id @default(cuid())
+  code            String               @unique
+  title           String
+  credits         Float
+  requirements    ProgramRequirement[]
+  completedBy     CompletedCourse[]
+}
+
+model ProgramRequirement {
+  id        String  @id @default(cuid())
+  programId String
+  courseId  String
+  category  String
+  program   Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+  course    Course  @relation(fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@unique([programId, courseId])
+}
+
+model Student {
+  id                 String            @id @default(cuid())
+  selectedProgramId  String?
+  selectedProgram    Program?           @relation(fields: [selectedProgramId], references: [id], onDelete: SetNull)
+  user               User?
+  completedCourses   CompletedCourse[]
+}
+
+model CompletedCourse {
+  id          String   @id @default(cuid())
+  studentId   String
+  courseId    String
+  completedAt DateTime @default(now())
+  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@unique([studentId, courseId])
 }
