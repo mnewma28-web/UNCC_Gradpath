@@ -7,6 +7,30 @@ datasource db {
   provider = "sqlite"
 }
 
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  planData     String   @default("{\"program\":\"M.S. Computer Science\",\"terms\":{\"fall\":[],\"spring\":[],\"summer\":[]},\"savedCourses\":[]}")
+  studentId    String?  @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  sessions     Session[]
+  student      Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
 model Program {
   id           String               @id @default(cuid())
   name         String               @unique
@@ -39,6 +63,7 @@ model Student {
   id                 String            @id @default(cuid())
   selectedProgramId  String?
   selectedProgram    Program?           @relation(fields: [selectedProgramId], references: [id], onDelete: SetNull)
+  user               User?
   completedCourses   CompletedCourse[]
 }
 

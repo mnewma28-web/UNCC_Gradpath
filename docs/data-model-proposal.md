@@ -9,12 +9,14 @@
 ## Current application and backlog
 
 The project is a React 19 + TypeScript single-page application built with Vite
-and Tailwind CSS. It currently has no server, database, ORM, migration system,
-or automated test script. `src/App.tsx` contains the dashboard, login screen,
-course/program catalogs, and feature state in one component. Course and program
-data are hardcoded there; saved courses use `localStorage`; the demo login uses
-`sessionStorage`; planned terms, the selected program, comparison state,
-opportunities, and application documents are in memory.
+and Tailwind CSS, with an Express API, Prisma, and SQLite. `src/App.tsx` contains
+the dashboard, login screen, course/program catalogs, and feature state in one
+component. Course and program data are hardcoded there. GradPath accounts,
+hashed passwords, sessions, the selected program, planned terms, and saved
+courses are persisted by the API in SQLite; the browser uses an HTTP-only
+session cookie and does not persist account or plan data in Web Storage.
+Comparison state, opportunities, and application documents remain demo state
+in memory. DegreeWorks integration is not implemented.
 
 The Figma MCP context for the referenced Make file returned a code-layer
 resource pointer rather than inspectable layers or a screenshot. The separately
@@ -28,8 +30,9 @@ states are authoritative.
 
 | Entity | Important attributes | Purpose |
 | --- | --- | --- |
-| `User` | `id`, `universityEmail`, `authSubject`, `createdAt` | GradPath identity, linked to a university identity-provider subject. Email is unique and must use the approved UNC Charlotte domain. |
-| `AcademicPlan` | `id`, `userId`, `selectedProgramId`, `updatedAt` | One active plan per user and its selected graduate program. |
+| `User` | `id`, `universityEmail`, `passwordHash` or `authSubject`, `createdAt` | GradPath identity. The current email/password implementation stores an app-managed password hash; an approved university identity provider could replace it in a future SSO integration. Email is unique and must use the approved UNC Charlotte domain. |
+| `Session` | `id`, `userId`, `tokenHash`, `expiresAt`, `createdAt` | Server-managed login session. Only a hash of the random session token is stored. |
+| `AcademicPlan` | `id`, `userId`, `selectedProgramId`, `updatedAt` | One active plan per user and its selected graduate program. The current implementation stores the selected program, term course codes, and saved course codes as validated plan data on the user record. |
 | `Program` | `id`, `name`, `college`, `totalCredits`, `active` | Reference catalog of graduate programs. |
 | `ProgramRequirement` | `id`, `programId`, `name`, `type`, `minCredits`, `minCourses`, `minGpa`, `required` | Requirements used to show eligibility and calculate program progress, including how many alternatives must be completed. |
 | `Course` | `id`, `code`, `title`, `credits` | Shared course catalog entry. |
@@ -61,12 +64,11 @@ associations and multiplicities.
 
 ## Constraints and invariants
 
-- Enforce unique `User.universityEmail` and `User.authSubject`; validate the
-  institutional email domain at the authentication boundary, not only in the
-  browser.
-- Do not store a NinerNET password. Use the approved university identity
-  provider and persist only its stable subject identifier and minimum needed
-  profile data.
+- Enforce a unique user email and validate the institutional email domain at
+  the authentication boundary, not only in the browser.
+- Store only a password hash for GradPath-managed passwords; never collect or
+  store NinerNET passwords. If SSO is adopted, persist only its stable subject
+  identifier and the minimum needed profile data.
 - Enforce one active `AcademicPlan` per user.
 - Enforce unique course codes and unique `(programId, requirementName)`.
 - Enforce unique `(requirementId, courseId)`, `(planId, year, season)`,
@@ -99,16 +101,18 @@ program-switch story and its atomic persistence behavior.
 - **#3 Program comparison:** load at least two `Program` records and their
   requirements for side-by-side display; persist only the preferred program in
   `AcademicPlan` unless the product requires saved comparison sets.
-- **#4 Login and DegreeWorks:** authenticate through the university identity
-  provider, upsert `User`, then import/deduplicate `StudentCourse` records.
-  DegreeWorks access and authorization are external integration dependencies.
+- **#4 Login and DegreeWorks:** GradPath email/password accounts, server-side
+  sessions, and per-user plan persistence are implemented. DegreeWorks
+  import/deduplication remains future work; access and authorization are
+  external integration dependencies.
 
 ## Assumptions and open requirements
 
-1. **Authentication:** Issue #4 mentions accepting an email and password, but
-   the UI says university/NinerNET credentials and implies automatic account
-   creation. Confirm whether UNC Charlotte SSO is available and required. The
-   app must not collect or persist institutional passwords itself.
+1. **Authentication:** GradPath currently accepts app-managed passwords and
+   limits account email addresses to `@charlotte.edu`. It does not verify email
+   ownership, and these passwords must not be NinerNET credentials. Confirm
+   whether UNC Charlotte SSO or email verification is required before
+   production use.
 2. **Email domain:** confirm the exact allowed domain(s) (for example,
    `charlotte.edu` versus additional university aliases) and whether email must
    be verified by SSO.
@@ -133,21 +137,20 @@ program-switch story and its atomic persistence behavior.
    state, but issues #1–#4 do not specify durable file storage or saved
    opportunities. Those need explicit retention/security requirements before
    adding persistence entities.
-10. **Backend boundary:** the repository is frontend-only. ORM credentials and
-    privileged database access must never be embedded in the Vite client; a
-    trusted API/serverless layer or a deliberately chosen Firebase client
-    security model is needed.
+10. **Backend boundary:** database access runs through the Express API; Prisma
+    and database credentials must remain server-side and must never be
+    embedded in the Vite client.
 
-## Database direction (selected, not implemented)
+## Database direction
 
 SQLite is the team's selected database. Prisma is the recommended ORM for the
 relational model: it provides typed TypeScript access and schema-driven
-migrations for SQLite. The ORM and database file must be accessed through a
-trusted server/API layer; this repository currently has no such layer. SQLite
-is a good fit for development and smaller deployments, but confirm expected
-concurrency and hosting constraints before using it as the shared production
-database for multiple students.
+migrations for SQLite. The account/session tables, initial user plan storage,
+and Prisma migration are implemented. The broader academic-history,
+requirements, and course entities above remain a proposal. SQLite is suitable
+for development and smaller deployments, but confirm expected concurrency,
+durable hosting, and backup requirements before using it as the shared
+production database for multiple students.
 
-No database, ORM, migrations, initialization code, environment configuration,
-or runtime persistence has been added. Implementation is waiting for explicit
-team approval.
+DegreeWorks retrieval and email ownership verification still require approved
+university integrations and are outside the current authentication work.

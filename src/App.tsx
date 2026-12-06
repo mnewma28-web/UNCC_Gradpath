@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import CoursePlanner, { type PersistedPlan } from "./CoursePlanner";
 
 type Program = { id: string; name: string; college: string; creditsRequired: number };
 type Course = { id: string; code: string; title: string; credits: number; category: string };
@@ -18,7 +19,15 @@ type Progress = {
   remainingCourses: Course[];
 };
 type ApplicationDocument = { id: string; name: string; fileName: string; score: number };
+type AuthMode = "login" | "signup";
+type SessionResponse = { user: { email: string }; plan: PersistedPlan };
 type IconName = "check" | "chevron" | "download" | "plus" | "spark" | "user" | "x";
+const termKeys: (keyof PersistedPlan["terms"])[] = ["fall", "spring", "summer"];
+const initialApplicationDocs: ApplicationDocument[] = [
+  { id: "statement", name: "Statement of purpose", fileName: "SOP_draft.pdf", score: 72 },
+  { id: "resume", name: "Resume / CV", fileName: "Alex_Morgan_Resume.pdf", score: 91 },
+  { id: "transcript", name: "Unofficial transcript", fileName: "UNCC_Transcript.pdf", score: 96 },
+];
 
 function Icon({ name, className = "size-5" }: { name: IconName; className?: string }) {
   const paths: Record<IconName, ReactNode> = {
@@ -77,13 +86,34 @@ function ProgramSwitcher({
   );
 }
 
-function LoginPage({ onSignIn }: { onSignIn: () => void }) {
+function LoginPage({ onAuthenticate }: { onAuthenticate: (mode: AuthMode, email: string, password: string, rememberMe: boolean) => Promise<void> }) {
+  const [mode, setMode] = useState<AuthMode>("login");
   const [showPassword, setShowPassword] = useState(false);
-  const [showRecoveryHelp, setShowRecoveryHelp] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSignIn();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const email = String(formData.get("email") ?? "");
+    const password = String(formData.get("password") ?? "");
+    const confirmPassword = String(formData.get("confirmPassword") ?? "");
+
+    if (mode === "signup" && password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setError("");
+    setIsSubmitting(true);
+    try {
+      await onAuthenticate(mode, email, password, formData.get("rememberMe") === "on");
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Unable to sign in.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -122,46 +152,56 @@ function LoginPage({ onSignIn }: { onSignIn: () => void }) {
             </div>
 
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#397263]">Welcome back</p>
-              <h2 className="mt-3 text-3xl font-semibold tracking-[-0.04em]">Sign in to your plan</h2>
-              <p className="mt-3 text-sm leading-6 text-[#6e7a75]">Use your UNC Charlotte credentials to continue to Gradpath.</p>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#397263]">{mode === "login" ? "Welcome back" : "Get started"}</p>
+              <h2 className="mt-3 text-3xl font-semibold tracking-[-0.04em]">{mode === "login" ? "Sign in to your plan" : "Create your Gradpath account"}</h2>
+              <p className="mt-3 text-sm leading-6 text-[#6e7a75]">Use an @charlotte.edu email and your Gradpath password (not your NinerNET password) to {mode === "login" ? "continue to your saved plan." : "create an account and save your plan."}</p>
             </div>
 
             <form onSubmit={handleSubmit} className="mt-9 space-y-5">
+              {error && <p role="alert" className="rounded-xl border border-[#e4c8bd] bg-[#fbf0ec] px-4 py-3 text-sm text-[#8a493a]">{error}</p>}
               <label className="block">
-                <span className="text-sm font-semibold text-[#3c4b45]">University email</span>
+                <span className="text-sm font-semibold text-[#3c4b45]">UNC Charlotte email</span>
                 <div className="mt-2 flex items-center gap-3 rounded-xl border border-[#ccd5ce] bg-white px-4 py-3.5 shadow-sm transition focus-within:border-[#397263] focus-within:ring-2 focus-within:ring-[#397263]/10">
                   <Icon name="user" className="size-4 shrink-0 text-[#748079]" />
-                  <input type="email" name="email" autoComplete="email" required placeholder="name@charlotte.edu" className="w-full bg-transparent text-sm outline-none placeholder:text-[#9aa39f]" />
+                  <input type="email" name="email" autoComplete="email" required maxLength={254} placeholder="name@charlotte.edu" className="w-full bg-transparent text-sm outline-none placeholder:text-[#9aa39f]" />
                 </div>
               </label>
 
               <label className="block">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-[#3c4b45]">Password</span>
-                  <button type="button" onClick={() => setShowRecoveryHelp((current) => !current)} aria-expanded={showRecoveryHelp} className="text-xs font-bold text-[#005035] hover:underline">Forgot password?</button>
+                  {mode === "signup" && <span className="text-xs text-[#7d8983]">At least 12 characters</span>}
                 </div>
                 <div className="mt-2 flex items-center gap-3 rounded-xl border border-[#ccd5ce] bg-white px-4 py-3.5 shadow-sm transition focus-within:border-[#397263] focus-within:ring-2 focus-within:ring-[#397263]/10">
                   <span className="text-base leading-none text-[#748079]" aria-hidden="true">•</span>
-                  <input type={showPassword ? "text" : "password"} name="password" autoComplete="current-password" required placeholder="Enter your password" className="w-full bg-transparent text-sm outline-none placeholder:text-[#9aa39f]" />
+                  <input type={showPassword ? "text" : "password"} name="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "signup" ? 12 : undefined} maxLength={128} placeholder="Enter your password" className="w-full bg-transparent text-sm outline-none placeholder:text-[#9aa39f]" />
                   <button type="button" onClick={() => setShowPassword((current) => !current)} className="shrink-0 text-xs font-bold text-[#52615a]" aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? "Hide" : "Show"}</button>
                 </div>
               </label>
 
+              {mode === "signup" && <label className="block">
+                <span className="text-sm font-semibold text-[#3c4b45]">Confirm password</span>
+                <div className="mt-2 flex items-center gap-3 rounded-xl border border-[#ccd5ce] bg-white px-4 py-3.5 shadow-sm transition focus-within:border-[#397263] focus-within:ring-2 focus-within:ring-[#397263]/10">
+                  <span className="text-base leading-none text-[#748079]" aria-hidden="true">•</span>
+                  <input type={showPassword ? "text" : "password"} name="confirmPassword" autoComplete="new-password" required maxLength={128} placeholder="Re-enter your password" className="w-full bg-transparent text-sm outline-none placeholder:text-[#9aa39f]" />
+                </div>
+              </label>}
+
               <label className="flex w-fit cursor-pointer items-center gap-2.5 text-sm text-[#52615a]">
-                <input type="checkbox" className="size-4 accent-[#005035]" />
+                <input type="checkbox" name="rememberMe" className="size-4 accent-[#005035]" />
                 Keep me signed in
               </label>
 
-              <button type="submit" className="w-full rounded-xl bg-[#005035] px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#00452e] focus:outline-none focus:ring-2 focus:ring-[#005035]/30 focus:ring-offset-2">Sign in to Gradpath</button>
+              <button type="submit" disabled={isSubmitting} className="w-full rounded-xl bg-[#005035] px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#00452e] focus:outline-none focus:ring-2 focus:ring-[#005035]/30 focus:ring-offset-2 disabled:cursor-wait disabled:opacity-70">{isSubmitting ? "Please wait..." : mode === "login" ? "Sign in to Gradpath" : "Create account"}</button>
             </form>
 
-            {showRecoveryHelp && <div className="mt-5 rounded-xl border border-[#d8d3bd] bg-[#f3f0e4] p-4 text-sm leading-6 text-[#665f47]">
-              Reset your NinerNET password through the UNC Charlotte Account Management portal, or contact the OneIT Service Desk at 704-687-5500.
-            </div>}
-
-            <div className="my-7 flex items-center gap-3"><span className="h-px flex-1 bg-[#dce2dc]" /><span className="text-[0.65rem] font-bold uppercase tracking-wider text-[#8a948f]">Secure university access</span><span className="h-px flex-1 bg-[#dce2dc]" /></div>
-            <p className="text-center text-xs leading-5 text-[#7d8983]">New to Gradpath? Your account is created automatically when you sign in with your NinerNET credentials.</p>
+            <div className="my-7 flex items-center gap-3"><span className="h-px flex-1 bg-[#dce2dc]" /><span className="text-[0.65rem] font-bold uppercase tracking-wider text-[#8a948f]">Gradpath account</span><span className="h-px flex-1 bg-[#dce2dc]" /></div>
+            <p className="text-center text-sm text-[#7d8983]">
+              {mode === "login" ? "New to Gradpath?" : "Already have an account?"}{" "}
+              <button type="button" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(""); }} className="font-bold text-[#005035] hover:underline">
+                {mode === "login" ? "Create an account" : "Sign in"}
+              </button>
+            </p>
           </div>
         </section>
       </main>
@@ -169,8 +209,45 @@ function LoginPage({ onSignIn }: { onSignIn: () => void }) {
   );
 }
 
+async function readApiResponse(response: Response): Promise<unknown> {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("The server returned an invalid response.");
+  }
+  if (!response.ok) {
+    const message = isRecord(payload) && typeof payload.error === "string" ? payload.error : "The request could not be completed.";
+    throw new Error(message);
+  }
+  return payload;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isSessionResponse(value: unknown): value is SessionResponse {
+  if (!isRecord(value) || !isRecord(value.user) || typeof value.user.email !== "string" || !isRecord(value.plan)) return false;
+  const plan = value.plan;
+  if (!isRecord(plan.terms)) return false;
+  const terms = plan.terms;
+  return (
+    typeof plan.program === "string" &&
+    termKeys.every((term) => isStringArray(terms[term])) &&
+    isStringArray(plan.savedCourses)
+  );
+}
+
 export default function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(() => sessionStorage.getItem("uncc-gradpath-auth") === "true");
+  const [user, setUser] = useState<{ email: string } | null>(null);
+  const [authStatus, setAuthStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [authError, setAuthError] = useState("");
+  const [plan, setPlan] = useState<PersistedPlan | null>(null);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [selectedProgramId, setSelectedProgramId] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -189,12 +266,11 @@ export default function App() {
   const [showOpportunities, setShowOpportunities] = useState(false);
   const [savedOpportunities, setSavedOpportunities] = useState<string[]>([]);
   const [applicationSubmitted, setApplicationSubmitted] = useState(false);
-  const [applicationDocs, setApplicationDocs] = useState<ApplicationDocument[]>([
-    { id: "statement", name: "Statement of purpose", fileName: "SOP_draft.pdf", score: 72 },
-    { id: "resume", name: "Resume / CV", fileName: "Alex_Morgan_Resume.pdf", score: 91 },
-    { id: "transcript", name: "Unofficial transcript", fileName: "UNCC_Transcript.pdf", score: 96 },
-  ]);
+  const [applicationDocs, setApplicationDocs] = useState(initialApplicationDocs);
   const [notice, setNotice] = useState("");
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  const activeEmail = useRef<string | null>(null);
+  activeEmail.current = user?.email ?? null;
 
   const loadDashboard = async () => {
     setIsLoading(true);
@@ -218,10 +294,6 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    void loadDashboard();
-  }, []);
-
   const groupedRequirements = progress
     ? [...progress.completedCourses, ...progress.remainingCourses].reduce<Record<string, Course[]>>((groups, course) => {
       (groups[course.category] ??= []).push(course);
@@ -233,6 +305,99 @@ export default function App() {
     setNotice(message);
     window.setTimeout(() => setNotice(""), 2200);
   };
+
+  const enqueuePlanSave = (email: string, plan: PersistedPlan) => {
+    saveQueue.current = saveQueue.current.then(async () => {
+      if (activeEmail.current !== email) return;
+      try {
+        const response = await fetch("/api/plan", {
+          method: "PUT",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(plan),
+        });
+        await readApiResponse(response);
+      } catch (error) {
+        if (activeEmail.current === email) {
+          notify(error instanceof Error ? `Plan could not be saved: ${error.message}` : "Plan could not be saved.");
+        }
+      }
+    });
+  };
+
+  useEffect(() => {
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        const response = await fetch("/api/auth/me", { credentials: "same-origin" });
+        if (response.status === 401) {
+          if (active) setAuthStatus("ready");
+          return;
+        }
+
+        const payload = await readApiResponse(response);
+        if (!isSessionResponse(payload)) throw new Error("The server returned invalid account data.");
+        if (active) {
+          setUser(payload.user);
+          setPlan(payload.plan);
+          setAuthStatus("ready");
+          await loadDashboard();
+        }
+      } catch (error) {
+        if (active) {
+          setAuthError(error instanceof Error ? error.message : "Unable to connect to Gradpath.");
+          setAuthStatus("error");
+        }
+      }
+    };
+
+    void restoreSession();
+    return () => { active = false; };
+  }, []);
+
+  const authenticate = async (mode: AuthMode, email: string, password: string, rememberMe: boolean) => {
+    const response = await fetch(`/api/auth/${mode === "signup" ? "signup" : "login"}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, rememberMe }),
+    });
+    const payload = await readApiResponse(response);
+    if (!isSessionResponse(payload)) throw new Error("The server returned invalid account data.");
+    setUser(payload.user);
+    setPlan(payload.plan);
+    setAuthStatus("ready");
+    await loadDashboard();
+  };
+
+  const signOut = async () => {
+    if (user && plan) enqueuePlanSave(user.email, plan);
+    await saveQueue.current;
+    const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    if (!response.ok) throw new Error("Unable to sign out. Please try again.");
+    setUser(null);
+    setPlan(null);
+    setSelectedProgramId("");
+    setProgress(null);
+    setPrograms([]);
+    setApiError("");
+    setComparisonPrograms([]);
+    setShowComparison(false);
+    setCourseErrors({});
+    setUpdatingCourses({});
+    setSavedOpportunities([]);
+    setApplicationSubmitted(false);
+    setApplicationDocs(initialApplicationDocs);
+    setShowApplication(false);
+    setShowPrograms(false);
+    setShowOpportunities(false);
+    setProgramSearch("");
+  };
+
+  useEffect(() => {
+    if (!user || !plan) return;
+    enqueuePlanSave(user.email, plan);
+  }, [user, plan]);
 
   const scrollToSection = (sectionId: string) => {
     document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -252,6 +417,8 @@ export default function App() {
       setProgress(null);
       setCourseErrors({});
       setProgress(await apiRequest<Progress>("/api/student/progress"));
+      const selectedProgram = programs.find((program) => program.id === programId);
+      if (selectedProgram) setPlan((current) => current ? { ...current, program: selectedProgram.name } : current);
       setShowPrograms(false);
     } catch (error) {
       setApiError(getErrorMessage(error));
@@ -332,11 +499,22 @@ export default function App() {
 
   const readyDocuments = applicationDocs.filter((document) => document.score >= 80).length;
 
-  if (!isAuthenticated) {
-    return <LoginPage onSignIn={() => {
-      sessionStorage.setItem("uncc-gradpath-auth", "true");
-      setIsAuthenticated(true);
-    }} />;
+  if (authStatus === "loading") {
+    return <div className="grid min-h-screen place-items-center bg-[#f4f6f2] text-sm font-semibold text-[#52615a]">Loading your Gradpath account...</div>;
+  }
+
+  if (authStatus === "error") {
+    return <div className="grid min-h-screen place-items-center bg-[#f4f6f2] px-5 text-center">
+      <div className="max-w-md rounded-2xl border border-[#dfe4dc] bg-white p-8 shadow-sm">
+        <h1 className="text-xl font-semibold">Gradpath is unavailable</h1>
+        <p role="alert" className="mt-3 text-sm leading-6 text-[#6e7a75]">{authError}</p>
+        <button onClick={() => window.location.reload()} className="mt-5 rounded-xl bg-[#005035] px-5 py-3 text-sm font-bold text-white">Try again</button>
+      </div>
+    </div>;
+  }
+
+  if (!user) {
+    return <LoginPage onAuthenticate={authenticate} />;
   }
 
   return (
@@ -349,6 +527,7 @@ export default function App() {
           </div>
           <nav className="hidden items-center gap-7 text-sm font-semibold text-white/70 lg:flex">
             <button onClick={() => scrollToSection("overview")} className="transition hover:text-white">Overview</button>
+            <button onClick={() => scrollToSection("roadmap")} className="transition hover:text-white">Roadmap</button>
             <button onClick={() => scrollToSection("requirements")} className="transition hover:text-white">Requirements</button>
             <button onClick={() => setShowPrograms(true)}>Programs</button>
             <button onClick={() => setShowOpportunities(true)}>Opportunities</button>
@@ -356,19 +535,19 @@ export default function App() {
           </nav>
           <div className="flex items-center gap-2">
             <button onClick={() => window.print()} className="hidden items-center gap-2 rounded-xl border border-white/20 px-3.5 py-2.5 text-sm font-semibold sm:flex"><Icon name="download" className="size-4" />Export plan</button>
-            <button onClick={() => {
-              sessionStorage.removeItem("uncc-gradpath-auth");
-              setIsAuthenticated(false);
-            }} className="grid size-10 place-items-center rounded-full bg-white/12" aria-label="Sign out"><Icon name="user" className="size-4" /></button>
+            <span className="hidden max-w-48 truncate text-xs text-white/75 sm:inline">{user.email}</span>
+            <button onClick={() => { void signOut().catch((error: unknown) => notify(error instanceof Error ? error.message : "Unable to sign out.")); }} className="grid size-10 place-items-center rounded-full bg-white/12" aria-label="Sign out"><Icon name="user" className="size-4" /></button>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-[90rem] px-5 py-8 md:px-8 lg:px-10 lg:py-10">
         <section id="overview" className="scroll-mt-28 mb-8 flex flex-col justify-between gap-5 md:flex-row md:items-end">
-          <div><p className="mb-2 text-sm font-semibold text-[#397263]">Monday, October 12 · UNC Charlotte</p><h1 className="text-3xl font-semibold tracking-[-0.04em] md:text-4xl">Good morning, Alex.</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-[#6e7a75]">Your courses, program requirements, and graduate-school timeline—all in one place.</p></div>
+          <div><p className="mb-2 text-sm font-semibold text-[#397263]">UNC Charlotte · Gradpath</p><h1 className="text-3xl font-semibold tracking-[-0.04em] md:text-4xl">Welcome back.</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-[#6e7a75]">Your courses, program requirements, and graduate-school timeline—all in one place.</p></div>
           <ProgramSwitcher programs={programs} selectedProgramId={selectedProgramId} disabled={isLoading || isSavingProgram} onChange={(programId) => void chooseProgram(programId)} />
         </section>
+
+        {plan && <CoursePlanner plan={plan} onChange={setPlan} onNotify={notify} />}
 
         {apiError && <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e5c4ba] bg-[#fbefec] px-4 py-3 text-sm text-[#8a493a]"><span>{apiError}</span><button onClick={() => void loadDashboard()} disabled={isLoading} className="font-bold underline disabled:opacity-60">Retry</button></div>}
 
